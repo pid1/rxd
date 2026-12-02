@@ -1159,13 +1159,33 @@ let viewWant = null;
 function viewLimit() { return st && st.mode === "WFM" ? 400000 : 100000; }
 function onPan(e) {
   if (!last || !st || conn !== "ok") return;
-  const r = e.currentTarget.getBoundingClientRect(), span = last.stop_hz - last.start_hz;
+  const r = e.currentTarget.getBoundingClientRect(), [vs, ve] = viewRange(last), span = ve - vs;
   const px = e.deltaMode === 1 ? e.deltaX * 16 : e.deltaX;
-  const cur = viewWant != null ? viewWant : (last.start_hz + last.stop_hz) / 2;
+  const cur = viewWant != null ? viewWant : (vs + ve) / 2;
   const lim = viewLimit(), dial = localFreq != null ? localFreq : st.freq;
   viewWant = Math.max(dial - lim, Math.min(dial + lim, cur + px / r.width * span));
   tune({view: Math.round(viewWant)}, 120);
-  renderBack();
+  renderBack(); redrawSpec(); rerenderWaterfall();
+}
+// Zoom: scrolling up and down (or pinching) over the plot, about the pointer:
+// what's under it stays under it. From the whole captured band in to 20 kHz.
+function onZoom(e) {
+  if (!last || !st) return;
+  const r = e.currentTarget.getBoundingClientRect(), full = last.stop_hz - last.start_hz;
+  const [vs, ve] = viewRange(last), x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+  const f = vs + x * (ve - vs), dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+  const span = Math.max(ZOOM_MIN, Math.min(full, (ve - vs) * Math.exp(dy * (e.ctrlKey ? 0.01 : 0.002))));
+  if (span >= full) { zoomSpan = null; }
+  else {
+    zoomSpan = span;
+    const c = f - x * span + span / 2;
+    if (Math.abs(c - (localFreq != null ? localFreq : st.freq)) > 1 || viewWant != null) {
+      const lim = viewLimit(), dial = localFreq != null ? localFreq : st.freq;
+      viewWant = Math.max(dial - lim, Math.min(dial + lim, c));
+      tune({view: Math.round(viewWant)}, 120);
+    }
+  }
+  renderBack(); redrawSpec(); rerenderWaterfall();
 }
 function renderBack() {
   const b = $("backTune"), on = viewWant != null || (st && st.view_hz != null);
@@ -1176,7 +1196,10 @@ $("backTune").onclick = () => { viewWant = null; tune({view: null}, 0); renderBa
 function onWheel(e) {
   if ($("ctl").disabled) return;
   e.preventDefault();
-  if ((e.currentTarget === spec || e.currentTarget === wf) && Math.abs(e.deltaX) > Math.abs(e.deltaY)) { onPan(e); return; }
+  if (e.currentTarget === spec || e.currentTarget === wf) {
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) onPan(e); else onZoom(e);
+    return;
+  }
   wheelAcc += e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
   while (Math.abs(wheelAcc) >= 100) { stepBy(wheelAcc < 0 ? 1 : -1); wheelAcc -= Math.sign(wheelAcc) * 100; }
 }
@@ -1299,10 +1322,22 @@ function drawSpecMsg(text) {
   g.fillText(text, 16 * d, spec.height / 2);
   drawWfView();
 }
+// Zoom: the part of the captured band drawn, [low, high] Hz. Full by default;
+// zoomed in (scroll up and down over the plot), it's zoomSpan wide around
+// where browsing puts it (viewWant), else around the dial, inside the band.
+const ZOOM_MIN = 20000;
+let zoomSpan = null, wfViewKey = "";
+function viewRange(s) {
+  const full = s.stop_hz - s.start_hz;
+  if (!zoomSpan || zoomSpan >= full) return [s.start_hz, s.stop_hz];
+  const dial = localFreq != null ? localFreq : (st ? st.freq : s.dial_hz);
+  const c = Math.max(s.start_hz + zoomSpan / 2, Math.min(s.stop_hz - zoomSpan / 2, viewWant != null ? viewWant : dial));
+  return [c - zoomSpan / 2, c + zoomSpan / 2];
+}
 function drawSpec(s) {
   const g = spec.getContext("2d"), d = dpr(), W = spec.width, H = spec.height;
-  const axis = Math.round(24 * d), ph = H - axis, span = s.stop_hz - s.start_hz;
-  const X = hz => (hz - s.start_hz) / span * W;
+  const [vs, ve] = viewRange(s), axis = Math.round(24 * d), ph = H - axis, span = ve - vs;
+  const X = hz => (hz - vs) / span * W;
   const lo = range.lo, hi = range.hi, Y = v => ph - (v - lo) / (hi - lo) * ph;
   g.fillStyle = col.plot; g.fillRect(0, 0, W, H);
   // passband
@@ -1318,7 +1353,7 @@ function drawSpec(s) {
   // frequency grid and labels
   const fs = niceStep(span, Math.max(2, Math.floor(W / (62 * d)))), dec = decimals(fs);
   g.textAlign = "center"; g.textBaseline = "middle";
-  for (let f = Math.ceil(s.start_hz / fs) * fs; f <= s.stop_hz; f += fs) {
+  for (let f = Math.ceil(vs / fs) * fs; f <= ve; f += fs) {
     const x = Math.round(X(f)) + .5;
     g.beginPath(); g.moveTo(x, 0); g.lineTo(x, ph); g.stroke();
     const t = (f / 1e6).toFixed(dec);
@@ -1328,7 +1363,8 @@ function drawSpec(s) {
   // trace
   const n = s.bins.length;
   g.beginPath();
-  for (let i = 0; i < n; i++) { const x = (i + .5) / n * W, y = Math.max(0, Math.min(ph, Y(s.bins[i]))); i ? g.lineTo(x, y) : g.moveTo(x, y); }
+  const bhz = (s.stop_hz - s.start_hz) / n;
+  for (let i = 0; i < n; i++) { const x = X(s.start_hz + (i + .5) * bhz), y = Math.max(0, Math.min(ph, Y(s.bins[i]))); i ? g.lineTo(x, y) : g.moveTo(x, y); }
   g.strokeStyle = col.trace; g.lineWidth = 1.5 * d; g.stroke();
   g.lineTo(W, ph); g.lineTo(0, ph); g.closePath();
   g.globalAlpha = .18; g.fillStyle = col.trace; g.fill(); g.globalAlpha = 1;
@@ -1426,7 +1462,7 @@ $("snapUndo").onclick = () => {
   tune(snapPrev, 0); snapPrev = null;
   setText($("snapT"), ""); $("snapUndo").hidden = true;
 };
-function renderHl() { $("hlTog").setAttribute("aria-pressed", String(hlOn)); $("tapHint").textContent = hlOn ? "Tap a highlighted signal to tune it, or anywhere to tune there" : "Tap or click to tune"; }
+function renderHl() { $("hlTog").setAttribute("aria-pressed", String(hlOn)); $("tapHint").textContent = (hlOn ? "Tap a highlighted signal to tune it, or anywhere to tune there" : "Tap or click to tune") + ". Scroll to zoom, swipe sideways to browse."; }
 $("hlTog").onclick = () => { hlOn = !hlOn; if (hlOn) forget("highlight"); else store("highlight", "off"); renderHl(); redrawSpec(); };
 renderHl();
 
@@ -1459,20 +1495,24 @@ function rerenderWaterfall() {
   if (!wbuf.width || !lut) return;
   const g = wbuf.getContext("2d"), W = wbuf.width, H = wbuf.height;
   g.fillStyle = "rgb(" + lut[0] + "," + lut[1] + "," + lut[2] + ")"; g.fillRect(0, 0, W, H);
-  if (last && range) { const h = rowH(); for (let i = 0; i < ring.length && i * h < H; i++) paintRow(g, i * h, ring[i], last.start_hz, last.stop_hz, W); }
+  if (last && range) {
+    const h = rowH(), [vs, ve] = viewRange(last);
+    wfViewKey = vs + ":" + ve;
+    for (let i = 0; i < ring.length && i * h < H; i++) paintRow(g, i * h, ring[i], vs, ve, W);
+  }
   drawWfView();
 }
 function addRow(s) {
   const r = {bins: s.bins, start: s.start_hz, stop: s.stop_hz};
   const h = rowH(), cap = Math.ceil((wbuf.height || 300) / h) + 1;
-  const moved = !last || last.start_hz !== s.start_hz || last.stop_hz !== s.stop_hz;
   ring.unshift(r); if (ring.length > cap) ring.length = cap;
   last = s;
   if (!wbuf.width) return;
-  if (moved) { rerenderWaterfall(); return; }
+  const [vs, ve] = viewRange(s);
+  if (vs + ":" + ve !== wfViewKey) { rerenderWaterfall(); return; }   // zoomed, browsed or retuned
   const g = wbuf.getContext("2d");
   g.drawImage(wbuf, 0, 0, wbuf.width, wbuf.height - h, 0, h, wbuf.width, wbuf.height - h);
-  paintRow(g, 0, r, s.start_hz, s.stop_hz, wbuf.width);
+  paintRow(g, 0, r, vs, ve, wbuf.width);
   drawWfView();
 }
 function drawWfView() {
@@ -1480,7 +1520,7 @@ function drawWfView() {
   const g = wf.getContext("2d"), W = wf.width, H = wf.height, d = dpr();
   g.drawImage(wbuf, 0, 0);
   if (!last || conn !== "ok") return;
-  const span = last.stop_hz - last.start_hz, X = hz => (hz - last.start_hz) / span * W;
+  const [vs, ve] = viewRange(last), X = hz => (hz - vs) / (ve - vs) * W;
   g.strokeStyle = col.wfMark || col.mark; g.lineWidth = 2 * d; g.setLineDash([6 * d, 6 * d]);
   const dx = Math.round(X(last.dial_hz)) + .5; g.beginPath(); g.moveTo(dx, 0); g.lineTo(dx, H); g.stroke();
   g.setLineDash([]);
@@ -1519,8 +1559,8 @@ function canvasTune(e) {
   if (!last || conn !== "ok") return;
   const r = e.currentTarget.getBoundingClientRect();
   const x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-  const span = last.stop_hz - last.start_hz;
-  let f = last.start_hz + x * span;
+  const [vs, ve] = viewRange(last), span = ve - vs;
+  let f = vs + x * span;
   const sg = sigAt(f, span, r.width);
   if (sg) { snapTo(sg); return; }
   setText($("snapT"), ""); $("snapUndo").hidden = true;
