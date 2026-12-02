@@ -1408,6 +1408,7 @@ function sigItems(sg) {
     out.push({label: pdesc(q), lo: pb[0], hi: pb[1], tune: tune, on: sg.on, snr: sg.snr_db});
   }
   if (out.length) return out;
+  if (sg.kind === "carrier") return [];   // a steady line on no channel: the receiver's own spur
   const t = sg.tune, st8 = all.find(q => !pdec(q) && q.mode === t.mode &&
     Math.abs(q.freq - t.freq) <= (t.mode === "AM" || t.mode === "FM" ? 2500 : 300));
   const tune = st8 ? {freq: st8.freq, mode: st8.mode, bandwidth: st8.bandwidth || t.bandwidth} : t;

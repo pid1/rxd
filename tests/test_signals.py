@@ -91,7 +91,8 @@ class Finding(unittest.TestCase):
         b.add(7.04e6, 7.04e6, 25)                                            # steady
         s = b.run()
         self.assertEqual([x["kind"] for x in near(s, 7.0251e6, 300)], ["CW"])
-        self.assertEqual(near(s, 7.04e6, 300), [])
+        # a steady line is a carrier: a client shows it only on a known channel
+        self.assertEqual([x["kind"] for x in near(s, 7.04e6, 300)], ["carrier"])
 
     def test_a_moment_of_noise_is_not_a_signal(self):
         b = Band(27.1e6)
@@ -142,6 +143,32 @@ class Finding(unittest.TestCase):
         for i in range(5):                        # half a second: not enough to learn it anew
             sig = f.feed(moved.frame(i), moved.start, moved.stop, 0.1)
         self.assertEqual([x["kind"] for x in near(sig, 27.1e6)], ["AM"])
+
+    def test_what_a_signal_is_settles_and_stays(self):
+        # 30 s of LSB voice, then 10 s where only a keyed sliver shows: still LSB
+        b = Band(7.2e6)
+        talk = lambda t: t < 300 and (t // 7) % 2 == 0
+        sliver = lambda t: t >= 300 and (t // 3) % 2 == 0
+        b.add(7.1972e6, 7.1998e6, 14, on=talk)
+        b.add(7.1990e6, 7.1991e6, 18, on=sliver)
+        f, seen = rxd.SignalFinder(), []
+        for i in range(400):
+            sig = f.feed(b.frame(i), b.start, b.stop, 0.1)
+            if i >= 300:
+                seen += [x["kind"] for x in near(sig, 7.199e6, 1500)]
+        self.assertTrue(seen, "nothing seen in the sliver's 10 s")
+        self.assertEqual(set(seen), {"LSB"}, seen)
+        self.assertEqual(near(sig, 7.199e6, 1500)[0]["tune"]["mode"], "LSB")
+        self.assertGreater(near(sig, 7.199e6, 1500)[0]["sure"], 0.5)
+
+    def test_unheard_for_two_minutes_it_is_judged_afresh(self):
+        b = Band(7.2e6)
+        b.add(7.1972e6, 7.1998e6, 14, on=lambda t: t < 300 and (t // 7) % 2 == 0)
+        b.add(7.1990e6, 7.1991e6, 18, on=lambda t: t >= 1800 and (t // 3) % 2 == 0)
+        f = rxd.SignalFinder()
+        for i in range(2100):                 # LSB 30 s, quiet 150 s, then CW 30 s
+            sig = f.feed(b.frame(i), b.start, b.stop, 0.1)
+        self.assertEqual([x["kind"] for x in near(sig, 7.199e6, 1500)], ["CW"])
 
     def test_retuning_starts_over(self):
         f = rxd.SignalFinder()

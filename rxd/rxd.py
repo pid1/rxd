@@ -68,7 +68,7 @@ from scipy import signal as sps  # noqa: E402
 
 # rxd's version: the one place it is set. GET /api/v1/status reports it, and
 # the release workflow refuses a tag that doesn't match it.
-VERSION = "0.6.3"
+VERSION = "0.6.4"
 # The HTTP API's version: the N in /api/vN/. It goes up only when a client
 # written for the old one would misread the new one (docs/API.md).
 API_VERSION = 1
@@ -1354,10 +1354,20 @@ class SignalFinder:
     EVERY = 5          # spectra between looks (about 2 a second)
     MAX = 24
 
+    # What a signal is comes from its history, not its latest shape: each look
+    # votes, older votes fade (HALF_LIFE), and the kind changes only when
+    # another holds SWITCH of the votes. Unheard for FORGET, it's forgotten,
+    # and what's there next is judged afresh.
+    HALF_LIFE = 60.0
+    SWITCH = 0.6
+    FORGET = 120.0
+
     def __init__(self):
         self.key = None
         self.start = None
         self.n = 0
+        self.t = 0.0
+        self.tracks = []
         self.signals = []
 
     def feed(self, p, start, stop, dt=0.1):
@@ -1377,7 +1387,9 @@ class SignalFinder:
         self.start = start
         if key != self.key:   # retuned: start over
             self.key, self.occ, self.pw, self.n, self.signals = key, np.zeros(len(p)), p.copy(), 0, []
+            self.tracks = []
             self.floor = float(np.percentile(db, 20))
+        self.t += dt
         a = min(1.0, dt / self.TAU)
         self.floor += (float(np.percentile(db, 20)) - self.floor) * min(1.0, dt / 1.0)
         self.now = db > self.floor + self.OVER_DB
@@ -1408,8 +1420,6 @@ class SignalFinder:
                 continue
             seg, occ = pdb[lo:hi + 1], self.occ[lo:hi + 1]
             width = (hi - lo + 1) * hz
-            if hi - lo < 2 and float(occ.mean()) > 0.9:
-                continue          # a steady line: the receiver's own spur
             w = self.pw[lo:hi + 1]
             center = start + (lo + float((np.arange(len(w)) * w).sum() / w.sum()) + 0.5) * hz
             k = int(np.argmax(seg))
@@ -1428,11 +1438,58 @@ class SignalFinder:
                    "active": round(float(occ.mean()), 2),
                    "on": bool(self.now[lo:hi + 1].mean() > 0.3)}
             kind = self.classify(sig, width, start + (lo + k + 0.5) * hz, peak - med)
+            kind = self.settle(sig, kind)
             if kind:
                 sig.update(kind)
                 out.append(sig)
+        self.tracks = [tr for tr in self.tracks if self.t - tr["last"] <= self.FORGET]
         out.sort(key=lambda x: -x["snr_db"])
         return sorted(out[:self.MAX], key=lambda x: x["lo_hz"])
+
+    def settle(self, sig, look):
+        """This look (a classify() result, or None) into the signal's track;
+        the track's settled {"kind", "tune", "sure"}, or None if it has none."""
+        best, over = None, 0.0
+        for tr in self.tracks:
+            ov = min(tr["hi"], sig["hi_hz"]) - max(tr["lo"], sig["lo_hz"])
+            if ov > over or (best is None and abs(tr["center"] - sig["center_hz"]) < 2000):
+                best, over = tr, max(ov, over)
+        tr = best
+        if tr is None:
+            tr = {"votes": {}, "tunes": {}, "kind": None, "last": self.t, "seen": self.t}
+            self.tracks.append(tr)
+        fade = 0.5 ** ((self.t - tr["seen"]) / self.HALF_LIFE)
+        tr["votes"] = {k: v * fade for k, v in tr["votes"].items()}
+        tr.update(lo=sig["lo_hz"], hi=sig["hi_hz"], center=sig["center_hz"], seen=self.t, last=self.t)
+        tr["looks"] = tr.get("looks", 0) + 1
+        tr["ons"] = tr.get("ons", 0) + bool(sig["on"])
+        if look and look["kind"] == "narrow":
+            # keyed (CW) or always on: a steady carrier (an AM station with
+            # nobody talking, or on no channel the receiver's own spur)
+            if tr["looks"] < 4:
+                look = None
+            elif tr["ons"] / tr["looks"] >= 0.9:
+                look = dict(look, kind="carrier")
+            else:
+                c = sig["center_hz"]
+                look = {"kind": "CW", "tune": {"freq": round(c - 700, -1), "mode": "USB", "bandwidth": 500}}
+        if look:
+            k = look["kind"]
+            tr["votes"][k] = tr["votes"].get(k, 0.0) + 1.0
+            t, old = dict(look["tune"]), tr["tunes"].get(k)
+            if old and abs(old["freq"] - t["freq"]) < 3000:   # smooth the edges' jitter
+                t["freq"] = round(old["freq"] + (t["freq"] - old["freq"]) * 0.3, -1)
+            tr["tunes"][k] = t
+        total = sum(tr["votes"].values())
+        if not total:
+            return None
+        top = max(tr["votes"], key=tr["votes"].get)
+        cur = tr["kind"]
+        if cur is None or cur not in tr["votes"] or \
+                (top != cur and tr["votes"][top] / total >= self.SWITCH):
+            tr["kind"] = cur = top
+        return {"kind": cur, "tune": dict(tr["tunes"][cur]),
+                "sure": round(tr["votes"][cur] / total, 2)}
 
     @staticmethod
     def classify(sig, width, peak_hz, carrier_db):
@@ -1458,8 +1515,9 @@ class SignalFinder:
             return {"kind": "LSB" if lsb else "USB",
                     "tune": {"freq": round(dial, -2), "mode": "LSB" if lsb else "USB",
                              "bandwidth": DEFAULT_BW["LSB" if lsb else "USB"]}}
-        if width < 1500 and sig["active"] < 0.85:
-            return {"kind": "CW", "tune": {"freq": round(c - 700, -1), "mode": "USB", "bandwidth": 500}}
+        if width < 1500:   # CW or a steady carrier: its track's history decides (settle)
+            return {"kind": "narrow", "tune": {"freq": round(c, -1), "mode": "AM",
+                                               "bandwidth": DEFAULT_BW["AM"]}}
         return None
 
 
