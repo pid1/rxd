@@ -104,6 +104,44 @@ class Parsing(unittest.TestCase):
             self.assertIsNone(rxd.parse_wspr_message(msg), msg)
 
 
+class FalseDecodes(unittest.TestCase):
+    """What no transmitter could send is set aside; anything that could be real stays."""
+
+    def spot(self, call="KA1PID", dbm=23, grid="EM12"):
+        return {"call": call, "dbm": dbm, "grid": grid}
+
+    def test_real_spots_pass(self):
+        for call in ("KA1PID", "W1AW", "K1ABC", "PJ4/K1ABC", "K1ABC/P", "VE3/KA1PID"):
+            self.assertIsNone(rxd.wspr_doubt(self.spot(call)), call)
+        for dbm in (0, 3, 7, 10, 23, 37, 60):
+            self.assertIsNone(rxd.wspr_doubt(self.spot(dbm=dbm)), dbm)
+
+    def test_impossible_spots_are_doubted(self):
+        # a false decode heard at the uConsole on 2026-12-02: KR81, 57 dBm, -23 dB.
+        # Not a third party's call: no callsign anywhere starts with 0.
+        self.assertIn("start with 0", rxd.wspr_doubt(self.spot("096ROH", 57, "KR81")))
+        self.assertIn("letter next", rxd.wspr_doubt(self.spot("29ABC")))
+        self.assertIn("isn't a callsign", rxd.wspr_doubt(self.spot("HELLO")))
+        for dbm in (61, 64, 25, -3):
+            self.assertIn("dBm isn't a power", rxd.wspr_doubt(self.spot(dbm=dbm)), dbm)
+
+    def test_the_prefix_table_when_installed(self):
+        class Book:
+            def __init__(self, known, installed=True):
+                self.known, self.installed = known, installed
+
+            def db(self):
+                return object() if self.installed else None
+
+            def lookup(self, call):
+                return {"grid": "FN31"} if call in self.known else None
+        book = Book({"KA1PID"})
+        self.assertIsNone(rxd.wspr_doubt(self.spot("KA1PID"), book))
+        self.assertIn("prefix", rxd.wspr_doubt(self.spot("W1AW"), book))   # not in this book
+        self.assertIsNone(rxd.wspr_doubt(self.spot("K1ABC/MM"), book))      # at sea: no country
+        self.assertIsNone(rxd.wspr_doubt(self.spot("W1AW"), Book(set(), installed=False)))
+
+
 class Recording(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -178,6 +216,21 @@ class Decoding(unittest.TestCase):
                 return
             time.sleep(0.05)
         self.fail("no decode")
+
+    def test_a_false_decode_is_set_aside_not_listed_or_reported(self):
+        with open(os.path.join(self.dir, "spots.in"), "w") as fh:
+            fh.write(SPOTS.splitlines(True)[0] +
+                     "261106 1220   1 -23  0.3   7.040150  096ROH KR81 57       0     1    0\n")
+        self.dec.jobs.put((SLOT, 7038600.0, np.zeros(114 * 12000, np.float32)))
+        self.wait(1)
+        time.sleep(0.5)
+        self.assertEqual([x["call"] for x in self.dec.since(0)["lines"]], ["KA1PID"])
+        st = self.dec.status()
+        self.assertEqual(st["last"]["spots"], 1)
+        self.assertEqual(st["set_aside"]["count"], 1)
+        self.assertEqual(st["set_aside"]["recent"][0]["call"], "096ROH")
+        self.assertIn("start with 0", st["set_aside"]["recent"][0]["why"])
+        self.assertEqual([p["tcall"] for p in self.posts], ["KA1PID"])
 
     def test_decodes_and_reports_a_slot(self):
         with open(os.path.join(self.dir, "spots.in"), "w") as fh:

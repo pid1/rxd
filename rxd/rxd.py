@@ -67,7 +67,7 @@ from scipy import signal as sps  # noqa: E402
 
 # rxd's version: the one place it is set. GET /api/v1/status reports it, and
 # the release workflow refuses a tag that doesn't match it.
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 # The HTTP API's version: the N in /api/vN/. It goes up only when a client
 # written for the old one would misread the new one (docs/API.md).
 API_VERSION = 1
@@ -1542,13 +1542,17 @@ class Receiver:
             self.fx = AudioFx(self.chain.mode, self.chain.bandwidth)
         return self.fx(audio, snap["audio"], manual_squelch=snap["squelch"] is not None)
 
-    SPECTRUM_EVERY = 0.2   # seconds: about 5 a second for the clients
+    # A spectrum for every ~100 ms block (0: no timer, since blocks arrive
+    # unevenly and a timer skips some): about 10 a second, each the average of
+    # every FFT in its block, so a short burst can't fall between spectra and
+    # the noise floor is smooth.
+    SPECTRUM_EVERY = 0.0
     SPECTRUM_BINS = 512
 
     def make_spectrum(self, x, snap):
-        """The whole captured band, averaged over a few FFTs, on the dial's scale."""
+        """The whole captured band, averaged over all the block's FFTs, on the dial's scale."""
         n = 2 * self.SPECTRUM_BINS
-        segs = min(len(x) // n, 4)
+        segs = len(x) // n
         if not segs:
             return self.spectrum
         w = np.hanning(n).astype(np.float32)
@@ -2020,6 +2024,37 @@ def spot_from(date, hhmm, snr, dt, mhz, msg, drift, mygrid=None):
             "date": date, "hhmm": hhmm, "mhz": mhz}
 
 
+# A WSPR spot that can't be real: wsprd's deep search sometimes "decodes"
+# noise into a message that passes its checks, at about the noise floor. These
+# rules only reject what no transmitter could send, so a real spot is never
+# lost: the call isn't one any country issues, or the power isn't one WSPR
+# encodes. A false decode set aside is kept apart (status "set_aside"), never
+# listed, mapped, counted by the band plan or reported to WSPRnet.
+WSPR_DBM = frozenset(d for d in range(61) if d % 10 in (0, 3, 7))
+
+
+def wspr_doubt(sp, book=None):
+    """Why spot sp is a false decode, in words, or None when it could be real.
+    book (a CallBook) checks the prefix against cty.dat when it's installed."""
+    call = str(sp.get("call") or "").upper()
+    parts = [x for x in call.split("/") if x]
+    homes = [x for x in parts if CALLSIGN.match(x)]
+    if not homes:
+        return "%s isn't a callsign" % call
+    home = max(homes, key=len)
+    if home[0] in "01" and not home.startswith("1A") and not home.startswith("1S"):
+        return "no country's callsigns start with %s" % home[0]
+    if home[0].isdigit() and not home[1].isalpha():
+        return "a callsign that starts with a digit has a letter next (2E0, 9A1), not %s" % home[:2]
+    dbm = sp.get("dbm")
+    if dbm not in WSPR_DBM:
+        return "%s dBm isn't a power WSPR can send (0 to 60, ending in 0, 3 or 7)" % dbm
+    if book and not any(x in ("MM", "AM") for x in parts[1:]) and book.db() is not None \
+            and book.lookup(call) is None:
+        return "no country uses the prefix of %s" % call
+    return None
+
+
 class WsprNet:
     """Uploads spots to WSPRnet the way WSJT-X does: one form POST each, and a
     'wsprstat' heartbeat for a slot with none, so the station shows as on air.
@@ -2127,8 +2162,12 @@ class WsprDecoder:
     LATE = 2.0
     KEEP = 1000
 
-    def __init__(self, settings, datadir=None, wsprd=None, reporter=None, clock=time.time):
+    def __init__(self, settings, datadir=None, wsprd=None, reporter=None, clock=time.time,
+                 book=None):
         self.s = settings
+        self.book = book if book is not None else CallBook()   # False: no prefix check
+        self.set_aside = collections.deque(maxlen=20)          # false decodes, newest last
+        self.set_aside_n = 0
         self.dir = datadir or WSPR_DIR
         os.makedirs(self.dir, exist_ok=True)
         self.wsprd = wsprd or WSPRD
@@ -2250,7 +2289,7 @@ class WsprDecoder:
                     m = SPOT_LINE.match(row.rstrip("\n"))
                     if m:
                         sp = spot_from(m[1], m[2], m[4], m[5], m[6], m[7], m[8], self.grid)
-                        if sp:
+                        if sp and self.sane(sp):
                             spots.append(sp)
         except FileNotFoundError:
             pass  # no spots this slot
@@ -2273,9 +2312,23 @@ class WsprDecoder:
             m = ALL_LINE.match(row)
             if m:
                 sp = spot_from(m[1], m[2], m[3], m[4], m[5], m[6], m[7], self.grid)
-                if sp:
+                if sp and self.sane(sp, quiet=True):
                     self.seq += 1
                     self.lines.append(dict(sp, seq=self.seq))
+
+    def sane(self, sp, quiet=False):
+        """True for a spot that could be real; a false decode is set aside."""
+        why = wspr_doubt(sp, self.book)
+        if why is None:
+            return True
+        with self.lock:
+            self.set_aside_n += 1
+            self.set_aside.append({"time": sp["time"], "call": sp["call"], "grid": sp.get("grid"),
+                                   "snr": sp["snr"], "dbm": sp.get("dbm"), "freq": sp["freq"],
+                                   "why": why})
+        if not quiet:
+            log("WSPR: set aside %r as a false decode: %s" % (sp.get("text"), why))
+        return False
 
     # ----------------------------------------------------------- status
 
@@ -2301,16 +2354,18 @@ class WsprDecoder:
         else:
             report = self.reporter.status()
             report["enabled"] = bool(snap.get("wspr_report"))
+        with self.lock:
+            aside = {"count": self.set_aside_n, "recent": list(self.set_aside)[-5:]}
         return {"state": state, "slot": self.iso(slot),
                 "decoding": self.iso(self.decoding) if self.decoding is not None else None,
-                "last": self.last, "error": self.error, "report": report}
+                "last": self.last, "error": self.error, "report": report, "set_aside": aside}
 
 
 # ---------------------------------------------------------------- band plan
 
 # With the band plan on Auto, rxd picks the JS8 or WSPR band itself: from the
-# day's band conditions (N0NBH's, from hamqsl.com, or NOAA SWPC's indices
-# when hamqsl can't be had), the sun at the station, and what rxd has heard
+# day's band conditions (Albireo's, from albireo.cygnusstrategy.com, or NOAA
+# SWPC's indices when Albireo can't be had), the sun at the station, and what rxd has heard
 # on each band at this hour. With no conditions (no internet) it scans the
 # bands it has not yet heard at this hour, a couple of WSPR slots or a few
 # minutes of JS8 each, and learns. Band changes go through `radio NAME`, which
@@ -2322,7 +2377,9 @@ class WsprDecoder:
 #   ~/.local/share/rxd/conditions.json  the last band conditions fetched
 BANDS_CONF = os.path.expanduser(os.environ.get("RXD_BANDS_CONF", "~/.config/rxd/bands.json"))
 BANDS_DIR = os.path.expanduser(os.environ.get("RXD_BANDS_DIR", "~/.local/share/rxd"))
-HAMQSL_URL = os.environ.get("RXD_HAMQSL", "https://www.hamqsl.com/solarxml.php")
+# Albireo: NOAA SWPC data and ITU-R models, free. Its HF band words don't
+# depend on where the station is, so rxd sends no grid.
+ALBIREO_URL = os.environ.get("RXD_ALBIREO", "https://albireo.cygnusstrategy.com/v1/now")
 SWPC_FLUX_URL = os.environ.get("RXD_SWPC_FLUX",
                                "https://services.swpc.noaa.gov/json/f107_cm_flux.json")
 SWPC_KP_URL = os.environ.get("RXD_SWPC_KP",
@@ -2330,8 +2387,9 @@ SWPC_KP_URL = os.environ.get("RXD_SWPC_KP",
 HF_BANDS = ("160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m")
 BAND_ORDER = ("2190m", "630m") + HF_BANDS + ("6m", "2m")
 PLAN_MODES = ("wspr", "js8")
-# N0NBH's calculated conditions come in four groups of HF bands.
-HAMQSL_GROUP = {"160m": "80m-40m", "80m": "80m-40m", "60m": "80m-40m", "40m": "80m-40m",
+# Albireo's calculated conditions come in four groups of HF bands (the
+# groups hamqsl.com used, which rxd read before 0.6.1).
+BAND_GROUP = {"160m": "80m-40m", "80m": "80m-40m", "60m": "80m-40m", "40m": "80m-40m",
                 "30m": "30m-20m", "20m": "30m-20m", "17m": "17m-15m", "15m": "17m-15m",
                 "12m": "12m-10m", "10m": "12m-10m"}
 COND_VALUE = {"good": 1.0, "fair": 0.6, "poor": 0.2}
@@ -2355,7 +2413,7 @@ HEARD_SCALE = {"wspr": 10.0, "js8": 2.0}
 HEARD_PER = {"wspr": 2.0, "js8": 6.0}
 PLAN_DEFAULTS = {"plan": "auto", "mode": "wspr", "bands": None, "dwell_min": 6,
                  "every_min": 30, "cross_side": False}
-CREDITS = {"hamqsl": "Band conditions courtesy of N0NBH, www.hamqsl.com",
+CREDITS = {"albireo": "Band conditions from Albireo, albireo.cygnusstrategy.com (NOAA SWPC data, ITU-R models)",
            "swpc": "Solar indices from NOAA SWPC; band conditions estimated by rxd"}
 
 
@@ -2397,8 +2455,8 @@ def _num(text):
 
 # The 10.7 cm solar flux has never been below about 63 (a deep solar minimum)
 # and rarely above 300: a reading outside this is a broken feed, not the sun.
-# hamqsl once said 0 for an hour (2026-11-06), and its band words with it,
-# which sent Auto to 60 m and 160 m.
+# hamqsl.com once said 0 for an hour (2026-11-06), and its band words with
+# it, which sent Auto to 60 m and 160 m; any source is checked the same way.
 SFI_RANGE = (50, 400)
 
 
@@ -2409,44 +2467,39 @@ def sane_sfi(sfi, source):
     return sfi
 
 
-def parse_hamqsl(xml):
-    """N0NBH's solarxml.php -> {"source", "updated", "sfi", "a", "k", "bands", "vhf", ...}.
+def parse_albireo(body):
+    """Albireo's /v1/now JSON -> {"source", "updated", "sfi", "a", "k", "bands", "vhf", ...}.
 
-    "bands" is {"80m-40m": {"day": "Fair", "night": "Good"}, ...}, as they
-    calculate it; "vhf" is their E-skip and aurora words by location."""
-    import xml.etree.ElementTree as ET
-    root = ET.fromstring(xml)
-    sd = root.find("solardata") if root.tag == "solar" else root
-    if sd is None:
-        raise ValueError("no solardata in the hamqsl XML")
+    "bands" is {"80m-40m": {"day": "Fair", "night": "Good"}, ...}, as Albireo
+    calculates it; "vhf" is its VHF aurora word. A value whose status isn't
+    "ok" (stale, no data) counts as missing."""
+    doc = json.loads(body)
+    if not isinstance(doc, dict) or doc.get("schema") != "now.v1":
+        raise ValueError("not Albireo's now.v1 JSON")
 
-    def text(tag):
-        el = sd.find(tag)
-        return el.text.strip() if el is not None and el.text else ""
+    def val(key):
+        f = doc.get(key)
+        return f.get("value") if isinstance(f, dict) and f.get("status") == "ok" else None
     bands = {}
-    for b in sd.iter("band"):
-        name, when = b.get("name"), (b.get("time") or "").lower()
-        if name and when in ("day", "night") and b.text:
-            bands.setdefault(name, {})[when] = b.text.strip()
-    vhf = {}
-    for ph in sd.iter("phenomenon"):
-        if ph.text:
-            vhf["%s %s" % (ph.get("name"), ph.get("location"))] = ph.text.strip()
-    sfi = _num(text("solarflux"))
-    if sfi is None or not bands:
-        raise ValueError("the hamqsl XML has no solar flux or band conditions")
-    sane_sfi(sfi, "hamqsl")
-    k = _num(text("kindex"))
-    a = _num(text("aindex"))
-    return {"source": "hamqsl", "updated": text("updated"), "sfi": int(sfi),
-            "a": int(a) if a is not None else None, "k": int(k) if k is not None else None,
-            "bands": bands, "vhf": vhf, "geomag": text("geomagfield") or None,
-            "noise": text("signalnoise") or None}
+    for b in val("hf_bands") or []:
+        if isinstance(b, dict) and b.get("band"):
+            bands[b["band"]] = {w: b[w] for w in ("day", "night") if isinstance(b.get(w), str)}
+    sfi = val("solar_flux")
+    if not isinstance(sfi, (int, float)) or not bands:
+        raise ValueError("Albireo has no current solar flux or band conditions")
+    sane_sfi(sfi, "Albireo")
+    k, a = val("kp"), val("a_index")
+    aur = val("vhf_aurora")
+    return {"source": "albireo", "updated": doc.get("generated_at"), "sfi": int(round(sfi)),
+            "a": int(round(a)) if isinstance(a, (int, float)) else None,
+            "k": int(round(k)) if isinstance(k, (int, float)) else None,
+            "bands": bands, "vhf": {"aurora": aur} if isinstance(aur, str) else {},
+            "geomag": val("geomag_field"), "noise": val("noise_s_units")}
 
 
 def model_conditions(sfi, k):
-    """Day and night words for hamqsl's four HF groups from SFI and K alone: a
-    rough stand-in for N0NBH's calculation, used when only NOAA answers."""
+    """Day and night words for the four HF groups from SFI and K alone: a
+    rough stand-in for Albireo's calculation, used when only NOAA answers."""
     hi = min(max((sfi - 65) / 100.0, 0.0), 1.0)      # SFI 65 -> 0, 165 -> 1
     storm = min(max(((k or 0) - 3) / 4.0, 0.0), 1.0)  # K 3 -> 0, K 7 -> 1
 
@@ -2461,7 +2514,7 @@ def model_conditions(sfi, k):
 
 
 def parse_swpc(flux_json, kp_json):
-    """NOAA SWPC's 10.7 cm flux and planetary K JSON -> the same shape as parse_hamqsl."""
+    """NOAA SWPC's 10.7 cm flux and planetary K JSON -> the same shape as parse_albireo."""
     flux = json.loads(flux_json)
     rows = [r for r in flux if isinstance(r, dict) and r.get("flux") is not None]
     if not rows:
@@ -2510,9 +2563,9 @@ class Conditions:
         errors = []
         cond = None
         try:
-            cond = parse_hamqsl(self.fetch(HAMQSL_URL))
+            cond = parse_albireo(self.fetch(ALBIREO_URL))
         except Exception as e:  # noqa: BLE001 - any failure falls back to NOAA
-            errors.append("hamqsl: %s" % (getattr(e, "reason", None) or e))
+            errors.append("Albireo: %s" % (getattr(e, "reason", None) or e))
         if cond is None:
             try:
                 cond = parse_swpc(self.fetch(SWPC_FLUX_URL), self.fetch(SWPC_KP_URL))
@@ -2605,8 +2658,8 @@ def cond_value(band, cond, part):
     """0 to 1: how good the conditions say band is now, or None if they don't say."""
     if not cond:
         return None
-    if band in HAMQSL_GROUP:
-        g = (cond.get("bands") or {}).get(HAMQSL_GROUP[band]) or {}
+    if band in BAND_GROUP:
+        g = (cond.get("bands") or {}).get(BAND_GROUP[band]) or {}
         vals = [COND_VALUE.get((g.get(w) or "").lower()) for w in
                 (("day", "night") if part == "gray" else (part,))]
         vals = [v for v in vals if v is not None]

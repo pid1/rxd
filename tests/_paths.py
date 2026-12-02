@@ -28,6 +28,8 @@ for _k in ("RXD_CALL", "RXD_GRID"):
 # No GPS and no saved GPS grid: tests never reach the machine's gpsd or read
 # its ~/.local/state/rxd/location.json. A test that wants them sets its own.
 os.environ["RXD_GPSD"] = "off"
+# No offline callsign database unless a test makes one: never the machine's own.
+os.environ["RXD_CALLSIGNS"] = os.path.join(TESTS, "fixtures", "no-callsigns.sqlite")
 os.environ["RXD_LOCATION"] = os.path.join(TESTS, "fixtures", "no-location.json")
 # The upconverter switch's confirmed position (station.py): none, unless a test
 # confirms one in a file of its own. The boot is a fixed one, so a position a

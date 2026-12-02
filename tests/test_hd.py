@@ -71,7 +71,7 @@ class FmStation:
 def spectrum_of(x, dial=0.0, bins=512):
     """rxd's spectrum shape for a block, as make_spectrum builds it."""
     n = 2 * bins
-    segs = min(len(x) // n, 4)
+    segs = len(x) // n
     w = np.hanning(n)
     p = (np.abs(np.fft.fft(x[: segs * n].reshape(segs, n) * w, axis=1)) ** 2).mean(axis=0)
     p = np.fft.fftshift(p).reshape(bins, -1).mean(axis=1)
@@ -121,8 +121,7 @@ def run_hd(h, station, seconds, chain=None, on_block=None):
         x = station.block()
         raw = rxd.complex_to_cu8(x)
         now = (b + 1) * BLOCK / R
-        if b % 2 == 0:
-            h.spectrum(spectrum_of(x))
+        h.spectrum(spectrum_of(x))   # rxd makes one per block
         a = chain(x, 0.0)
         out.append(h.process(a, raw, now))
         p = h.proc

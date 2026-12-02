@@ -259,6 +259,11 @@ PROFILES = {
     **{n: station_profile(p) for n, p in STATION.profiles.items()},
 }
 ALIASES["wx1"] = "noaa"
+# Channels are frequencies: a CB, GMRS/FRS or weather channel keeps its own
+# frequency and mode whatever was tuned while it ran. Its other settings
+# (gain, squelch, audio) are saved as any profile's are, while on the channel.
+# A station-file profile of the same name is the station's, not a channel.
+FIXED = frozenset(n for n in ("noaa", *CHANNELS) if n not in STATION.profiles)
 
 # Where each built-in profile is listed (`radio --json`'s "group", the
 # browser's Listen view).
@@ -326,6 +331,8 @@ def profile(name):
     p.pop("volume", None)  # rxd starts its speaker muted; see capture()
     if not p:
         die("no profile '%s' (have: %s)" % (name, ", ".join(known())))
+    if name in FIXED:  # a channel saved off its frequency (before 0.6.1) is the channel again
+        p["frequency"], p["demod"] = PROFILES[name]["frequency"], PROFILES[name]["demod"]
     return p
 
 
@@ -542,12 +549,29 @@ def capture(p, st):
     return p
 
 
+def on_channel(name, st):
+    """Whether rxd (status st) is still on channel name's frequency and mode."""
+    ch = PROFILES[name]
+    f = st.get("freq")
+    return f is not None and abs(float(f) - ch["frequency"]) < 1 and \
+        st.get("mode", ch["demod"]) == ch["demod"]
+
+
+def save_into(name, st):
+    """Save rxd's tuning (status st) into profile name, when it belongs there:
+    a channel tuned off its frequency keeps what it had."""
+    if name in FIXED and not on_channel(name, st):
+        return False
+    store(name, capture(profile(name), st))
+    return True
+
+
 def save_running(name):
     """Save rxd's tuning into name; False if no rxd answers to save from."""
     st = rxd_status()
     if st is None:
         return False
-    store(name, capture(profile(name), st))
+    save_into(name, st)
     return True
 
 
@@ -594,7 +618,7 @@ def switch(name, resume=False):
     # Save the profile being left, so coming back resumes it. Resuming at
     # login has nothing current to save.
     if prev and st is not None and not resume and not same:
-        store(prev, capture(profile(prev), st))
+        save_into(prev, st)
         target = profile(name)
 
     set_active(name)
@@ -709,6 +733,9 @@ def main():
         st = rxd_status()
         if st is None:
             die("rxd is not running; nothing to save")
+        if name in FIXED and not on_channel(name, st):
+            die("%s is a channel, on %s: its frequency stays. Save this tuning under a "
+                "new name: radio save NAME" % (name, summary(name, PROFILES[name])))
         base = profile(name) if name in known() else dict(profile(active() or "ghostnet"),
                                                           description=name)
         store(name, capture(base, st))

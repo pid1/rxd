@@ -102,7 +102,10 @@ h2,.h2{margin:0;font:600 26px/1.15 var(--f-head);letter-spacing:-.022em}
 /* laptop widths: a little smaller, so title, frequency and status still share one row */
 @media (min-width:1100px) and (max-width:1439px){#head{column-gap:22px}#hTitle{font-size:40px}.hfreq{font-size:23px}.hfreq .u{font-size:15px}.hdl{column-gap:18px}}
 .hdl>div{display:flex;flex-direction:column;gap:2px}
-.hdl dd{margin:0;font-weight:700;font-size:16px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.hdl dd{margin:0;font-weight:700;font-size:16px;line-height:1.3;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+/* the header's Change link sits on the values' line; its 44px tap area overhangs instead of growing the row */
+.hdl .lnk{min-height:0;line-height:inherit;padding:0;position:relative}
+.hdl .lnk::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:44px;transform:translateY(-50%)}
 #hSta{font-family:var(--f-mono)}
 .lnk{font:600 15px var(--f-head);color:var(--verdigris-deep);background:none;border:0;padding:0 2px;min-height:44px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 @media (hover:hover){.lnk:not(:disabled):hover{color:var(--ink);transition:color 180ms var(--ease)}}
@@ -258,14 +261,19 @@ body[data-view=listen] #gWhy{display:none}
 .jf .btn{min-height:48px}
 .jmsg{margin:0 0 8px;color:var(--slate);font-size:16px}
 .jmsg:empty{display:none}
+.wside{margin:8px 0 0;font-size:15px}
 .cnt::before{content:" · "}
 .jlist{list-style:none;margin:0;padding:0;border-top:1px solid var(--ink);border-bottom:1px solid var(--ink)}
 .jlist:empty{display:none}
-body[data-view=manual] .jlist{max-height:480px;overflow-y:auto}
+.jlist{max-height:min(60vh,520px);overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.jlist:focus-visible{outline:2px solid var(--verdigris);outline-offset:2px}
 .jl{display:grid;grid-template-columns:6.4em 3em 7.5em minmax(0,1fr);grid-template-areas:"t s f x";gap:4px 14px;padding:12px 0;align-items:baseline;font-size:17px}
 .jl+.jl{border-top:1px solid var(--rule)}
 .jl .jt{grid-area:t;font:400 15px var(--f-mono);color:var(--slate)}
 .jl .js{grid-area:s;font:400 15px var(--f-mono);color:var(--slate);text-align:right}
+a.call{color:inherit;font:inherit;text-decoration:none}
+@media (hover:hover){a.call:hover{text-decoration:underline;text-underline-offset:3px}}
+a.call:focus-visible{outline:2px solid var(--verdigris);outline-offset:2px}
 .jl .jfr{grid-area:f;font:700 17px var(--f-mono);overflow-wrap:anywhere}
 .jl .jx{grid-area:x;overflow-wrap:anywhere}
 .jl .jme{font-weight:700}
@@ -330,6 +338,10 @@ canvas[hidden]{display:none}
 #appear{gap:6px;grid-template-columns:minmax(max-content,1fr) 1fr 1fr}
 #appear .btn{min-width:0;padding:6px 8px;font-size:15px;white-space:nowrap}
 #ver{font-size:16px}
+#wfMaps .btn{display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:8px 10px;font-size:15px}
+#wfMaps .btn[aria-pressed=true]{padding:7px 9px}
+.wfsw{display:block;height:10px;border:1px solid var(--rule)}
+.wfctl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:0 24px;align-items:center}
 
 /* ------------------------------------------------ narrower: one column, in a sensible order */
 @media (max-width:1099px){
@@ -373,6 +385,8 @@ canvas[hidden]{display:none}
   .steps .btn{font-size:13px}
   .mgrid .btn{font-size:15px;padding:4px 6px}
   #spec{height:170px}#wf{height:190px}
+  .wfctl{grid-template-columns:minmax(0,1fr) auto;gap:0 16px}
+  .wfctl .sl:nth-child(2){grid-row:2}
   .cgrid{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
   .plist{grid-template-columns:1fr}
 }
@@ -608,6 +622,13 @@ canvas[hidden]{display:none}
     <canvas id="spec" aria-label="Spectrum. Click to tune."></canvas>
     <canvas id="wf" aria-label="Waterfall. Click to tune."></canvas>
   </div>
+  <div class="wfctl" role="group" aria-label="Waterfall contrast">
+    <div class="sl"><div class="lbl"><label for="wfFloor">Waterfall floor</label><span id="wfFloorV" class="val num">Auto</span></div>
+      <input type="range" id="wfFloor" min="-20" max="20" step="1" value="0"></div>
+    <div class="sl"><div class="lbl"><label for="wfSpan">Waterfall range</label><span id="wfSpanV" class="val num">Auto</span></div>
+      <input type="range" id="wfSpan" min="20" max="80" step="1" value="45"></div>
+    <button type="button" class="btn" id="wfAuto" aria-pressed="true">Auto</button>
+  </div>
 </section>
 <section class="sec" id="stats" data-v="manual" data-live>
   <div class="sech"><h2>Receiver</h2></div>
@@ -622,14 +643,15 @@ canvas[hidden]{display:none}
     <div class="jf"><input type="text" id="jFilter" placeholder="Filter by callsign" aria-label="Filter decodes by callsign" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done">
       <button type="button" class="btn" id="jClear" hidden>Clear</button></div></div>
   <p id="jMsg" class="jmsg" role="status"></p>
-  <ol id="jList" class="jlist"></ol>
+  <ol id="jList" class="jlist" tabindex="0" aria-label="JS8 decodes, newest first"></ol>
 </section>
 <section class="sec" id="wspr" data-v="digital manual" data-live hidden>
   <div class="sech"><h2>WSPR spots</h2><span class="sub">newest first<span id="wCount" class="cnt"></span></span>
     <div class="jf"><input type="text" id="wFilter" placeholder="Filter by call or grid" aria-label="Filter spots by callsign or grid" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done">
       <button type="button" class="btn" id="wClear" hidden>Clear</button></div></div>
   <p id="wsMsg" class="jmsg" role="status"></p>
-  <ol id="wList" class="jlist"></ol>
+  <ol id="wList" class="jlist" tabindex="0" aria-label="WSPR spots, newest first"></ol>
+  <p id="wAside" class="jmsg wside"></p>
 </section>
 <section class="sec" id="lPick" data-v="listen">
   <div class="sech"><h2>Stations</h2></div>
@@ -649,6 +671,11 @@ canvas[hidden]{display:none}
       <p class="lc" id="appL">Appearance</p>
       <div class="seg3" role="group" aria-labelledby="appL" id="appear"></div>
       <p class="note">Automatic follows this device's light or dark setting.</p>
+    </div>
+    <div class="row">
+      <p class="lc" id="wfMapL">Waterfall colours</p>
+      <div class="row2" role="group" aria-labelledby="wfMapL" id="wfMaps"></div>
+      <p class="note">Brighter or darker always means a stronger signal, whichever colours you pick.</p>
     </div>
     <div class="row" id="verRow" hidden><span id="ver" class="mono"></span></div>
   </div>
@@ -969,7 +996,7 @@ function modeWord(m) { return m === "FM" ? "NFM" : m || ""; }
 function renderHead() {
   if (!st) return;
   const f = localFreq != null ? localFreq : st.freq, p = activeProf(), k = curKind(), dec = pdec(st), band = bandOf(f);
-  const onProf = p && Math.abs(p.freq - f) < 1;
+  const onProf = p && tunedTo(p);
   let kind, title;
   if (dec) { kind = "Decoding"; title = decName(dec) + (band ? " · " + bandWord(band) : ""); }
   else if (k === "listen") { kind = "Listening"; title = onProf ? pdesc(p) : band ? bandWord(band) : p ? pdesc(p) : st.profile || "—"; }
@@ -1145,14 +1172,29 @@ function buildLut(stops) {
   }
   return a;
 }
+// Waterfall colour maps. Each runs from the noise floor (0) to the strongest
+// signal (1), and its lightness only ever moves one way, so the order reads
+// without colour. Tide is the design system's own hues on the dark band
+// colour, the same in both themes; Paper follows the theme, as before 0.6.1.
+const WF_MAPS = [
+  ["tide", "Tide", [[0, "#0c0f13"], [.2, "#1d2a3a"], [.42, "#1f6f5c"], [.62, "#4fb39a"], [.82, "#e2ab52"], [1, "#f6f5f2"]], "#f6f5f2"],
+  ["paper", "Paper", null, null],
+  ["brass", "Brass", [[0, "#f6f5f2"], [.2, "#efdcb4"], [.45, "#e2ab52"], [.65, "#4fb39a"], [.85, "#1f6f5c"], [1, "#15191f"]], "#15191f"],
+  ["ink", "Ink", [[0, "#0c0f13"], [.35, "#2c333d"], [.65, "#5a6472"], [.85, "#a3adb9"], [1, "#f6f5f2"]], "#f6f5f2"]];
+let wfMap = WF_MAPS.some(m => m[0] === load("wfmap")) ? load("wfmap") : "tide";
+function wfStops() {
+  const m = WF_MAPS.find(x => x[0] === wfMap);
+  if (m[2]) return m[2].map(([x, c]) => [x].concat(rgb(c)));
+  const P = rgb(col.plot), V = rgb(col.trace), I = rgb(col.fg);
+  return [[0].concat(P), [.12].concat(mix(P, V, .12)), [.4].concat(mix(P, V, .55)), [.7].concat(V), [1].concat(I)];
+}
 function readColors() {
   const cs = getComputedStyle(document.documentElement);
   col = {plot: tok(cs, "paper"), grid: tok(cs, "rule"), trace: tok(cs, "verdigris"), mark: tok(cs, "ink"),
     dim: tok(cs, "slate"), fg: tok(cs, "ink"), bg: tok(cs, "stone")};
   col.pass = rgba(col.trace, .14);
-  // the waterfall: paper for the noise floor, through verdigris to ink for the strongest
-  const P = rgb(col.plot), V = rgb(col.trace), I = rgb(col.fg);
-  lut = buildLut([[0].concat(P), [.12].concat(mix(P, V, .12)), [.4].concat(mix(P, V, .55)), [.7].concat(V), [1].concat(I)]);
+  lut = buildLut(wfStops());
+  col.wfMark = WF_MAPS.find(x => x[0] === wfMap)[3] || col.mark;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", col.bg);
   rerenderWaterfall(); redrawSpec();
@@ -1183,7 +1225,34 @@ function updateRange(bins) {
   else { range.lo += (lo - range.lo) * 0.15; range.hi += (hi - range.hi) * 0.15; }
 }
 function redrawSpec() {
-  if (last && conn === "ok") drawSpec(last); else drawSpecMsg(conn === "down" ? downMsg() : specMsg);
+  if (last && conn === "ok") drawSpec(shown(last)); else drawSpecMsg(conn === "down" ? downMsg() : specMsg);
+}
+// The trace glides: rxd sends about 10 spectra a second, and between them the
+// trace eases toward the newest at the screen's own rate (60 or 120 Hz). It
+// rests once it arrives, and draws each spectrum as it comes instead when the
+// device asks for less motion or can't draw that often.
+const lessMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+let disp = null, dispFor = "", specRaf = 0, specT = 0, slowFrames = 0, glide = true;
+function shown(s) { return disp && disp.length === s.bins.length ? Object.assign({}, s, {bins: disp}) : s; }
+function specTarget(s) {
+  const key = s.start_hz + ":" + s.stop_hz + ":" + s.bins.length;
+  if (!disp || key !== dispFor || !glide || lessMotion.matches) {
+    disp = Float32Array.from(s.bins); dispFor = key; drawSpec(shown(s)); return;
+  }
+  if (!specRaf) { specT = performance.now(); specRaf = requestAnimationFrame(specFrame); }
+}
+function specFrame(t) {
+  specRaf = 0;
+  if (!last || !disp || conn !== "ok" || view !== "manual" || document.hidden) return;
+  const dt = Math.max(0, Math.min(100, t - specT)), b = last.bins, k = 1 - Math.exp(-dt / 45);
+  specT = t;
+  let moving = false;
+  for (let i = 0; i < disp.length; i++) { const d = b[i] - disp[i]; if (d > .05 || d < -.05) moving = true; disp[i] += d * k; }
+  const t0 = performance.now();
+  drawSpec(shown(last));
+  slowFrames = performance.now() - t0 > 8 ? slowFrames + 1 : Math.max(0, slowFrames - 1);
+  if (slowFrames > 30) { glide = false; return; }   // this device can't keep up
+  if (moving) specRaf = requestAnimationFrame(specFrame);
 }
 function drawSpecMsg(text) {
   if (!spec.width) return;
@@ -1236,10 +1305,19 @@ function drawSpec(s) {
   g.strokeStyle = col.mark; g.lineWidth = 2 * d; g.beginPath(); g.moveTo(dx, 0); g.lineTo(dx, ph); g.stroke();
   g.strokeStyle = col.grid; g.lineWidth = d; g.beginPath(); g.moveTo(0, ph + .5); g.lineTo(W, ph + .5); g.stroke();
 }
-function rowH() { return Math.max(1, Math.round(2 * dpr())); }
+// a row per spectrum, one CSS pixel tall: at 10 a second, the same history as 2 px at 5
+function rowH() { return Math.max(1, Math.round(dpr())); }
+// The waterfall's contrast: the floor moves the automatic one up or down; the
+// range, when set, replaces the automatic span. Both stay on this device.
+const wfC = {floor: 0, span: null};
+try { const c = JSON.parse(load("wfcontrast") || "{}"); if (typeof c.floor === "number") wfC.floor = c.floor; if (typeof c.span === "number") wfC.span = c.span; } catch (e) {}
+function wfRange() {
+  const lo = range.lo + wfC.floor;
+  return {lo: lo, hi: wfC.span ? lo + wfC.span : range.hi + wfC.floor};
+}
 function paintRow(g, y, r, vs, ve, W) {
-  const h = rowH(), img = g.createImageData(W, h), px = img.data, n = r.bins.length;
-  const lo = range.lo, k = 255 / (range.hi - range.lo), rs = r.start, rspan = r.stop - r.start;
+  const h = rowH(), img = g.createImageData(W, h), px = img.data, n = r.bins.length, wr = wfRange();
+  const lo = wr.lo, k = 255 / (wr.hi - wr.lo), rs = r.start, rspan = r.stop - r.start;
   for (let x = 0; x < W; x++) {
     const f0 = vs + x / W * (ve - vs), f1 = vs + (x + 1) / W * (ve - vs);
     let b0 = Math.floor((f0 - rs) / rspan * n), b1 = Math.floor((f1 - rs) / rspan * n);
@@ -1279,7 +1357,7 @@ function drawWfView() {
   g.drawImage(wbuf, 0, 0);
   if (!last || conn !== "ok") return;
   const span = last.stop_hz - last.start_hz, X = hz => (hz - last.start_hz) / span * W;
-  g.strokeStyle = col.mark; g.lineWidth = 2 * d; g.setLineDash([6 * d, 6 * d]);
+  g.strokeStyle = col.wfMark || col.mark; g.lineWidth = 2 * d; g.setLineDash([6 * d, 6 * d]);
   const dx = Math.round(X(last.dial_hz)) + .5; g.beginPath(); g.moveTo(dx, 0); g.lineTo(dx, H); g.stroke();
   g.setLineDash([]);
 }
@@ -1290,14 +1368,14 @@ async function pollSpec() {
   clearTimeout(specTimer);
   if (document.hidden || specBusy || view !== "manual") return;
   specBusy = true;
-  const t0 = now(); let wait = 200;
+  const t0 = now(); let wait = 100;
   if (conn === "ok") {
     try {
       const r = await api(API + "/spectrum");
       const s = r.doc;
       if (r.ok && s && Array.isArray(s.bins) && s.bins.length && s.stop_hz > s.start_hz) {
         specAvail(true);
-        if (s.seq !== lastSeq) { lastSeq = s.seq; updateRange(s.bins); addRow(s); if (conn === "ok") drawSpec(s); }
+        if (s.seq !== lastSeq) { lastSeq = s.seq; updateRange(s.bins); addRow(s); if (conn === "ok") specTarget(s); if (!wfC.span) renderWfC(); }
       } else {
         wait = 5000; last = null; specAvail(false);
         specMsg = r.status === 404 ? "This rxd has no spectrum" : "No spectrum yet"; drawSpecMsg(specMsg);
@@ -1340,6 +1418,43 @@ for (const [t, name] of THEMES) {
   $("appear").appendChild(b);
 }
 for (const b of $("appear").children) b.setAttribute("aria-pressed", String(b.dataset.t === document.documentElement.dataset.theme));
+// waterfall colours (Settings)
+function setWfMap(m) {
+  wfMap = m; store("wfmap", m);
+  for (const b of $("wfMaps").children) b.setAttribute("aria-pressed", String(b.dataset.m === m));
+  readColors();
+}
+for (const [m, name, stops] of WF_MAPS) {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = "btn"; b.dataset.m = m;
+  const sw = document.createElement("span"); sw.className = "wfsw"; sw.setAttribute("aria-hidden", "true");
+  sw.style.background = stops ? "linear-gradient(to right," + stops.map(([x, c]) => c + " " + x * 100 + "%").join(",") + ")"
+    : "linear-gradient(to right,var(--paper),var(--verdigris) 70%,var(--ink))";
+  b.append(sw, name + (m === "tide" ? " (default)" : ""));
+  b.setAttribute("aria-pressed", String(m === wfMap));
+  b.onclick = () => setWfMap(m);
+  $("wfMaps").appendChild(b);
+}
+// waterfall contrast (under the plot)
+let wfPaint = 0;
+function wfRepaint() { if (!wfPaint) wfPaint = requestAnimationFrame(() => { wfPaint = 0; rerenderWaterfall(); }); }
+function renderWfC() {
+  const auto = !wfC.floor && !wfC.span;
+  $("wfFloor").value = wfC.floor; fill($("wfFloor"));
+  setText($("wfFloorV"), wfC.floor ? signed(wfC.floor) + " dB" : "Auto");
+  const span = wfC.span || (range ? Math.round(range.hi - range.lo) : 45);
+  $("wfSpan").value = span; fill($("wfSpan"));
+  setText($("wfSpanV"), wfC.span ? wfC.span + " dB" : "Auto · " + span + " dB");
+  $("wfAuto").setAttribute("aria-pressed", String(auto));
+}
+function saveWfC() {
+  if (!wfC.floor && !wfC.span) forget("wfcontrast"); else store("wfcontrast", JSON.stringify(wfC));
+  renderWfC(); wfRepaint();
+}
+$("wfFloor").oninput = () => { wfC.floor = +$("wfFloor").value; saveWfC(); };
+$("wfSpan").oninput = () => { wfC.span = +$("wfSpan").value; saveWfC(); };
+$("wfAuto").onclick = () => { wfC.floor = 0; wfC.span = null; saveWfC(); };
+renderWfC();
 const mq = window.matchMedia("(prefers-color-scheme: dark)");
 (mq.addEventListener ? mq.addEventListener.bind(mq, "change") : mq.addListener.bind(mq))(readColors);
 
@@ -1394,6 +1509,15 @@ function curDec() { if (st) return pdec(st); const p = activeProf(); return p ? 
 function decName(d) { const x = DECODERS.find(x => x[0] === d); return x ? x[1] : "digital"; }
 function activeName() { return (st && st.profile) || (profiles && profiles.active) || null; }
 function activeProf() { const n = activeName(); return (profiles && profiles.profiles.find(p => p.name === n)) || null; }
+// rxd keeps naming the profile it started after Manual retunes it; a profile
+// is on only while the dial and mode are still its own
+function tunedTo(p) {
+  if (!st) return true;
+  const f = localFreq != null ? localFreq : st.freq;
+  const m = localMode || st.mode;
+  return Math.abs(p.freq - f) < 1 && (!p.mode || !m || p.mode === m);
+}
+function isOn(p) { return p.name === activeName() && tunedTo(p); }
 function curKind() {
   const p = activeProf();
   if (p) return pkind(p);
@@ -1440,11 +1564,13 @@ for (const [v, name] of VIEWS) {
 // Where each view's sections go: the left column, the right one (1100 px and
 // wider), and the order in one column (narrower).
 const LAYOUT = {
+  // the decode and spot lists go last: long, and they scroll, so above the
+  // rest they're in the way of scrolling to it
   digital: [["bPlan", "jPick", "jStat", "wStat"], ["mapCard", "js8", "wspr"],
-    ["wStat", "js8", "wspr", "jPick", "bPlan", "jStat", "mapCard"]],
+    ["wStat", "jPick", "bPlan", "jStat", "mapCard", "js8", "wspr"]],
   listen: [["hd", "listenCard", "qual"], ["lPick"], ["hd", "listenCard", "lPick", "qual"]],
-  manual: [["ctl", "ctl2", "audioCard", "listenCard"], ["scope", "stats", "js8", "wspr", "aPick"],
-    ["ctl", "scope", "ctl2", "audioCard", "listenCard", "stats", "js8", "wspr", "aPick"]]
+  manual: [["ctl", "ctl2", "audioCard", "listenCard"], ["scope", "stats", "aPick", "js8", "wspr"],
+    ["ctl", "scope", "ctl2", "audioCard", "listenCard", "stats", "aPick", "js8", "wspr"]]
 };
 let laidOut = "";
 function layout(v) {
@@ -1498,7 +1624,7 @@ function renderView() {
 
 let pickKey = "";
 function profBtn(p, top, sub) {
-  const act = p.name === activeName() && !switching;
+  const act = isOn(p) && !switching;
   const el = document.createElement(act ? "div" : "button");
   el.className = act ? "prof cur" : "btn prof";
   const add = (cls, t) => { const s = document.createElement("span"); s.className = cls; s.textContent = t; el.appendChild(s); };
@@ -1515,7 +1641,7 @@ function profBtn(p, top, sub) {
 }
 function renderProfiles() {
   const sw = swPos();
-  const key = JSON.stringify([profiles, activeName(), curUp(), sw && sw.position, conn === "ok", switching && switching.name, view, bandPickKey()]);
+  const ap = activeProf(), key = JSON.stringify([profiles, activeName(), !!(ap && tunedTo(ap)), curUp(), sw && sw.position, conn === "ok", switching && switching.name, view, bandPickKey()]);
   if (key === pickKey) return;
   pickKey = key;
   const all = profiles ? profiles.profiles : [];
@@ -1560,7 +1686,7 @@ function chanLabel(p) {
 // MHz with three decimals at least, four when it needs them: 162.550, 462.5625, 27.065, 93.300
 function chMHz(hz) { const s = (hz / 1e6).toFixed(4); return s.slice(-1) === "0" ? s.slice(0, -1) : s; }
 function stationBtn(p, chan) {
-  const act = p.name === activeName() && !switching;
+  const act = isOn(p) && !switching;
   const el = document.createElement(act ? "div" : "button");
   el.className = (act ? "sbtn cur" : "btn sbtn") + (chan ? " ch" : "");
   const add = (cls, t) => { const s = document.createElement("span"); s.className = cls; s.textContent = t; el.appendChild(s); };
@@ -1599,21 +1725,26 @@ function renderStations(ls) {
     sec.appendChild(grid); box.appendChild(sec);
   }
 }
-// Manual: every profile, a disclosure per group; the active one's group and
-// Favorites start open, and what's opened stays open
-const openGroups = new Set();
+// Manual: every profile, a disclosure per group. The group holding the
+// profile that's on starts open, the rest closed; what the person opens or
+// closes stays so until the receiver moves to another profile or off one.
+const userOpen = new Map();
+let groupsFor = null;
 function renderGroups(id, list, f) {
   const box = $(id); box.textContent = "";
+  const onNow = list.find(isOn), at = onNow ? onNow.name : null;
+  if (at !== groupsFor) { groupsFor = at; userOpen.clear(); }
   for (const [g, ps] of byGroup(list)) {
     const d = document.createElement("details"); d.className = "pgrp";
-    d.open = openGroups.has(g) || g === "Favorites" || ps.some(p => p.name === activeName());
+    const want = userOpen.has(g) ? userOpen.get(g) : ps.indexOf(onNow) >= 0;
+    d.open = want;
     const s = document.createElement("summary"); s.append(g + " ");
     const n = document.createElement("span"); n.className = "sub"; n.textContent = ps.length + (ps.length === 1 ? " profile" : " profiles");
     s.appendChild(n); d.appendChild(s);
     const l = document.createElement("div"); l.className = "plist";
     for (const p of ps) l.appendChild(f(p));
     d.appendChild(l);
-    d.addEventListener("toggle", () => { if (d.open) openGroups.add(g); else openGroups.delete(g); });
+    d.addEventListener("toggle", () => { if (d.open !== want || userOpen.has(g)) userOpen.set(g, d.open); });
     box.appendChild(d);
   }
 }
@@ -2059,6 +2190,31 @@ function mineLine(l) {
   if (!c) return false;
   return (l.to || "").toUpperCase() === c || String(l.text || "").toUpperCase().split(/[^A-Z0-9\/]+/).indexOf(c) >= 0;
 }
+// New lines go on top. Scrolled to the top, the reader sees them arrive;
+// scrolled down reading older lines, the view stays where it was.
+function prependKeep(list, frag) {
+  const top = list.scrollTop, h = list.scrollHeight;
+  list.insertBefore(frag, list.firstChild);
+  if (top > 0) list.scrollTop = top + (list.scrollHeight - h);
+}
+// A callsign as a link to its QRZ page, looking just like the plain text.
+// A portable call (KA1PID/P, VE3/KA1PID) goes to the home call; hashed or
+// unknown calls (<...>, ?) stay plain text.
+const QRZ = "https://www.qrz.com/db/";
+function qrzCall(call) {
+  const parts = String(call || "").toUpperCase().split("/").filter(x => /^[A-Z0-9]{3,}$/.test(x) && /\d/.test(x) && /[A-Z]/.test(x));
+  return parts.length ? parts.sort((a, b) => b.length - a.length)[0] : null;
+}
+function callEl(tag, cls, call) {
+  const el = document.createElement(tag); el.className = cls;
+  const q = qrzCall(call);
+  if (!q) { el.textContent = call; return el; }
+  const a = document.createElement("a");
+  a.className = "call"; a.href = QRZ + encodeURIComponent(q); a.target = "_blank"; a.rel = "noopener noreferrer";
+  a.textContent = call; a.title = q + " on QRZ.com";
+  el.appendChild(a);
+  return el;
+}
 function jMatch(li) { return !jFilt || li.dataset.k.indexOf(jFilt) >= 0; }
 function addJs8(lines) {
   if (!lines.length) return jStatus("");
@@ -2072,7 +2228,7 @@ function addJs8(lines) {
     add("span", "jt", lineTime(l.time, true));
     add("span", "js", typeof l.snr === "number" ? signed(l.snr) : "—");
     li.lastChild.title = "SNR, dB";
-    add("b", "jfr", fr);
+    li.appendChild(callEl("b", "jfr", fr));
     let text = String(l.text || "");
     if (text.toUpperCase().indexOf(fr.toUpperCase() + ":") === 0) text = text.slice(fr.length + 1).trim();
     add("span", "jx", text);
@@ -2081,7 +2237,7 @@ function addJs8(lines) {
     jHeard.set(fr, (jHeard.get(fr) || 0) + 1);
     frag.appendChild(li);
   }
-  list.insertBefore(frag, list.firstChild);
+  prependKeep(list, frag);
   while (list.children.length > JMAX) {
     const f = list.lastChild.dataset.f, n = jHeard.get(f) - 1;
     if (n > 0) jHeard.set(f, n); else jHeard.delete(f);
@@ -2284,7 +2440,7 @@ function addWspr(lines) {
     li.dataset.f = call;
     const add = (tag, cls, t) => { const e = document.createElement(tag); e.className = cls; e.textContent = t; li.appendChild(e); };
     add("span", "jt", lineTime(l.time));
-    add("b", "wc", call);
+    li.appendChild(callEl("b", "wc", call));
     add("span", "wg", l.grid || "");
     add("span", "wd", typeof l.km === "number" ? Math.round(l.km * 0.621371).toLocaleString() + " mi" : "");
     const x = [typeof l.snr === "number" ? "SNR " + signed(l.snr) + " dB" : "SNR —"];
@@ -2295,7 +2451,7 @@ function addWspr(lines) {
     wHeard.set(call, (wHeard.get(call) || 0) + 1);
     frag.appendChild(li);
   }
-  list.insertBefore(frag, list.firstChild);
+  prependKeep(list, frag);
   while (list.children.length > JMAX) {
     const f = list.lastChild.dataset.f, n = wHeard.get(f) - 1;
     if (n > 0) wHeard.set(f, n); else wHeard.delete(f);
@@ -2320,8 +2476,17 @@ $("wFilter").oninput = () => {
   wStatus("");
 };
 $("wClear").onclick = () => { $("wFilter").value = ""; $("wFilter").oninput(); $("wFilter").focus(); };
+// False decodes rxd set aside: said once, under the spots, so nobody wonders
+// where one went. Older rxds send no set_aside.
+function renderWsprAside(w) {
+  const a = w && w.set_aside, r = a && a.recent && a.recent[a.recent.length - 1];
+  if (!a || !a.count || !r) { setText($("wAside"), ""); return; }
+  setText($("wAside"), "■ " + (a.count === 1 ? "1 false decode" : a.count + " false decodes") + " set aside, the latest " +
+    r.call + (r.grid ? " " + r.grid : "") + ": " + r.why + ".");
+}
 function renderWsprStat(s) {
   const w = s.wspr;
+  renderWsprAside(w);
   if (!w || view !== "digital") return;
   const slot = slotTime(w.decoding || w.slot);
   if (w.state === "recording") setText($("wCycle"), "● Recording the " + slot + " slot", "v ok");
@@ -2392,7 +2557,7 @@ function bandPickKey() { const b = bp(); return [pickMode, b && b.plan, b && b.m
 function pickModeNow() { return pickMode || curDec() || (bp() && bp().mode) || "wspr"; }
 
 function bandBtn(p, best) {
-  const act = p.name === activeName() && !switching;
+  const act = isOn(p) && !switching;
   const el = document.createElement(act ? "div" : "button");
   el.className = act ? "bbtn cur" : "btn bbtn" + (!switching && needsFlip(p) ? " flip" : "");
   const add = (cls, t) => { const s = document.createElement("span"); s.className = cls; s.textContent = t; el.appendChild(s); };
@@ -2512,16 +2677,16 @@ function renderBandPlan(s) {
     setText($("bpCond"), "Conditions: SFI " + c.sfi + " · A " + (c.a == null ? "—" : c.a) + " · K " + (c.k == null ? "—" : c.k) +
       (c.fetched ? " · as of " + localHM(c.fetched) : ""));
     const cr = $("bpCred");
-    if (c.source === "hamqsl") {
-      if (!cr.firstChild || cr.dataset.src !== "hamqsl") {
-        cr.textContent = "Band conditions courtesy of N0NBH, ";
-        const a = document.createElement("a"); a.href = "https://www.hamqsl.com/solar.html"; a.rel = "noopener"; a.target = "_blank";
-        a.textContent = "www.hamqsl.com"; cr.appendChild(a); cr.dataset.src = "hamqsl";
+    if (c.source === "albireo") {
+      if (!cr.firstChild || cr.dataset.src !== "albireo") {
+        cr.textContent = "Band conditions from ";
+        const a = document.createElement("a"); a.href = "https://albireo.cygnusstrategy.com/"; a.rel = "noopener"; a.target = "_blank";
+        a.textContent = "Albireo"; cr.appendChild(a); cr.append(" (NOAA SWPC data, ITU-R models)"); cr.dataset.src = "albireo";
       }
     } else { cr.textContent = c.credit || ""; cr.dataset.src = c.source || ""; }
     cr.hidden = false;
   } else {
-    setText($("bpCond"), "▲ No band conditions" + (b.conditions_error ? ": can't reach hamqsl.com or NOAA" : "") +
+    setText($("bpCond"), "▲ No band conditions" + (b.conditions_error ? ": can't reach Albireo or NOAA" : "") +
       ". Auto goes by time of day and what rxd has heard, scanning to learn.");
     $("bpCred").hidden = true;
   }
@@ -2870,7 +3035,7 @@ function renderInfo() {
       add("md", "Grid " + me.grid);
     } else {
       const m = MODE[s.mode] || [s.mode, "●", ""];
-      add("mc", s.call);
+      div.appendChild(callEl("span", "mc", s.call));
       add("mm mk-" + m[2], m[1] + " " + m[0]);
       const dist = fmtDist(s.km), approx = s.src && s.src !== "heard";
       if (s.src === "country") add("md", (s.region || "Country") + " · " + SRC.country);

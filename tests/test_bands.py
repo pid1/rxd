@@ -24,51 +24,22 @@ import _paths  # noqa: E402,F401  rxd/ and clients/tui/ on sys.path
 import rxd  # noqa: E402
 from test_radio import load_radio  # noqa: E402
 
-# N0NBH's solarxml.php as fetched on 2026-11-06 at 11:43 UTC.
-HAMQSL_SAMPLE = """<?xml version="1.0" encoding="UTF-8" ?>
-<solar>
-	<solardata>
-		<source url="http://www.hamqsl.com/solar.html">N0NBH</source>
-		<updated> 06 Nov 2026 1142 GMT</updated>
-		<solarflux>124</solarflux>
-		<aindex> 6</aindex>
-		<kindex> 2</kindex>
-		<kindexnt>No Report</kindexnt>
-		<xray>B8.7</xray>
-		<sunspots>109</sunspots>
-		<heliumline>121.9</heliumline>
-		<protonflux>13</protonflux>
-		<electonflux>2210</electonflux>
-		<aurora> 2</aurora>
-		<normalization>1.99</normalization>
-		<latdegree>66.5</latdegree>
-		<solarwind>356.3</solarwind>
-		<magneticfield>  5.9</magneticfield>
-		<calculatedconditions>
-			<band name="80m-40m" time="day">Fair</band>
-			<band name="30m-20m" time="day">Good</band>
-			<band name="17m-15m" time="day">Fair</band>
-			<band name="12m-10m" time="day">Fair</band>
-			<band name="80m-40m" time="night">Good</band>
-			<band name="30m-20m" time="night">Good</band>
-			<band name="17m-15m" time="night">Fair</band>
-			<band name="12m-10m" time="night">Poor</band>
-		</calculatedconditions>
-		<calculatedvhfconditions>
-			<phenomenon name="vhf-aurora" location="northern_hemi">Band Closed</phenomenon>
-			<phenomenon name="E-Skip" location="europe">Band Closed</phenomenon>
-			<phenomenon name="E-Skip" location="north_america">Band Closed</phenomenon>
-			<phenomenon name="E-Skip" location="europe_6m">Band Closed</phenomenon>
-			<phenomenon name="E-Skip" location="europe_4m">Band Closed</phenomenon>
-		</calculatedvhfconditions>
-		<geomagfield>QUIET</geomagfield>
-		<signalnoise>S1-S2</signalnoise>
-		<fof2></fof2>
-		<muffactor></muffactor>
-		<muf>NoRpt</muf>
-	</solardata>
-</solar>
-"""
+# Albireo's /v1/now, trimmed to what rxd reads, with the 2026-11-06 morning's numbers.
+def albireo_now(sfi=124, status="ok"):
+    def f(v, st="ok"):
+        return {"value": v, "unit": None, "source": "x", "observed_at": "2026-11-06T11:40:00Z",
+                "stale_after": "2026-11-06T12:40:00Z", "status": st}
+    words = [("80m-40m", "Fair", "Good"), ("30m-20m", "Good", "Good"),
+             ("17m-15m", "Fair", "Fair"), ("12m-10m", "Fair", "Poor")]
+    return json.dumps({
+        "schema": "now.v1", "generated_at": "2026-11-06T11:43:00Z",
+        "solar_flux": f(sfi, status), "a_index": f(6), "kp": f(2), "kp_1m": f(1.67),
+        "geomag_field": f("Quiet"), "noise_s_units": f("S1-S2"), "vhf_aurora": f("Band Closed"),
+        "hf_bands": f([{"band": b, "day": d, "night": n} for b, d, n in words]),
+        "attribution": "Data: NOAA Space Weather Prediction Center."})
+
+
+ALBIREO_SAMPLE = albireo_now()
 # NOAA SWPC, trimmed from the same morning.
 SWPC_FLUX = json.dumps([
     {"time_tag": "2026-11-05T22:00:00", "frequency": 2800, "flux": 122.0},
@@ -177,16 +148,17 @@ class Profiles(unittest.TestCase):
 
 
 class Conditions(unittest.TestCase):
-    def test_parse_hamqsl(self):
-        c = rxd.parse_hamqsl(HAMQSL_SAMPLE.encode())
-        self.assertEqual((c["source"], c["sfi"], c["a"], c["k"]), ("hamqsl", 124, 6, 2))
-        self.assertEqual(c["updated"], "06 Nov 2026 1142 GMT")
+    def test_parse_albireo(self):
+        c = rxd.parse_albireo(ALBIREO_SAMPLE.encode())
+        self.assertEqual((c["source"], c["sfi"], c["a"], c["k"]), ("albireo", 124, 6, 2))
+        self.assertEqual(c["updated"], "2026-11-06T11:43:00Z")
         self.assertEqual(c["bands"]["30m-20m"], {"day": "Good", "night": "Good"})
         self.assertEqual(c["bands"]["12m-10m"], {"day": "Fair", "night": "Poor"})
-        self.assertEqual(c["vhf"]["E-Skip north_america"], "Band Closed")
-        self.assertEqual(c["geomag"], "QUIET")
-        with self.assertRaises(ValueError):
-            rxd.parse_hamqsl(b"<solar><solardata></solardata></solar>")
+        self.assertEqual(c["vhf"], {"aurora": "Band Closed"})
+        self.assertEqual((c["geomag"], c["noise"]), ("Quiet", "S1-S2"))
+        for bad in (b"{}", b"[]", b'{"schema": "now.v1"}', albireo_now(status="stale").encode()):
+            with self.assertRaises(ValueError):
+                rxd.parse_albireo(bad)
 
     def test_parse_swpc_both_shapes(self):
         c = rxd.parse_swpc(SWPC_FLUX, SWPC_KP)
@@ -219,7 +191,7 @@ class Conditions(unittest.TestCase):
     def test_fetch_cache_and_fallback(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "conditions.json")
-            fetch, calls = self.fetcher({rxd.HAMQSL_URL: HAMQSL_SAMPLE})
+            fetch, calls = self.fetcher({rxd.ALBIREO_URL: ALBIREO_SAMPLE})
             t = [DAY]
             c = rxd.Conditions(path, fetch=fetch, clock=lambda: t[0])
             self.assertTrue(c.due())
@@ -233,7 +205,7 @@ class Conditions(unittest.TestCase):
             self.assertEqual(len(calls), 1)
             t[0] += 46 * 60
             self.assertTrue(c.due())
-            # hamqsl down: NOAA
+            # Albireo down: NOAA
             fetch2, calls2 = self.fetcher({rxd.SWPC_FLUX_URL: SWPC_FLUX, rxd.SWPC_KP_URL: SWPC_KP})
             c.fetch = fetch2
             self.assertTrue(c.refresh())
@@ -242,7 +214,7 @@ class Conditions(unittest.TestCase):
             c.fetch = self.fetcher({})[0]
             t[0] += 46 * 60
             self.assertFalse(c.refresh())
-            self.assertIn("hamqsl", c.error())
+            self.assertIn("Albireo", c.error())
             self.assertEqual(c.current()["source"], "swpc")
             self.assertFalse(c.due(t[0] + 10 * 60))
             self.assertTrue(c.due(t[0] + 16 * 60))
@@ -250,15 +222,15 @@ class Conditions(unittest.TestCase):
 
 
     def test_a_solar_flux_of_0_is_no_reading(self):
-        # hamqsl said SFI 0 for an hour on 2026-11-06, and Auto went to 160 m
-        bad = HAMQSL_SAMPLE.replace("<solarflux>124</solarflux>", "<solarflux>0</solarflux>")
+        # hamqsl.com said SFI 0 for an hour on 2026-11-06, and Auto went to 160 m
+        bad = albireo_now(sfi=0)
         with self.assertRaisesRegex(ValueError, "solar flux of 0 isn't a real reading"):
-            rxd.parse_hamqsl(bad.encode())
+            rxd.parse_albireo(bad.encode())
         with self.assertRaises(ValueError):
             rxd.parse_swpc(json.dumps([{"time_tag": "2026-11-06T12:00:00", "flux": 999}]), SWPC_KP)
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "conditions.json")
-            fetch, calls = self.fetcher({rxd.HAMQSL_URL: bad, rxd.SWPC_FLUX_URL: SWPC_FLUX,
+            fetch, calls = self.fetcher({rxd.ALBIREO_URL: bad, rxd.SWPC_FLUX_URL: SWPC_FLUX,
                                          rxd.SWPC_KP_URL: SWPC_KP})
             c = rxd.Conditions(path, fetch=fetch, clock=lambda: DAY)
             self.assertTrue(c.refresh())
@@ -266,18 +238,18 @@ class Conditions(unittest.TestCase):
             # a bad reading an older rxd kept on disk doesn't steer either
             with open(path, "w") as fh:
                 json.dump({"fetched": DAY, "tried": DAY,
-                           "cond": dict(rxd.parse_hamqsl(HAMQSL_SAMPLE.encode()), sfi=0)}, fh)
+                           "cond": dict(rxd.parse_albireo(ALBIREO_SAMPLE.encode()), sfi=0)}, fh)
             self.assertIsNone(rxd.Conditions(path, fetch=fetch, clock=lambda: DAY).current())
 
     def test_http_get_on_its_own(self):
         # in a fresh interpreter: this test module has imported urllib.request itself
         import subprocess
         with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "solar.xml")
+            path = os.path.join(d, "now.json")
             with open(path, "w") as fh:
-                fh.write(HAMQSL_SAMPLE)
+                fh.write(ALBIREO_SAMPLE)
             code = ("import sys; sys.path.insert(0, %r); import rxd; "
-                    "print(rxd.parse_hamqsl(rxd.http_get('file://' + %r))['sfi'])"
+                    "print(rxd.parse_albireo(rxd.http_get('file://' + %r))['sfi'])"
                     % (_paths.RXD, path))
             out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                                  timeout=60)
@@ -319,7 +291,7 @@ class Sun(unittest.TestCase):
 
 class Scoring(unittest.TestCase):
     def setUp(self):
-        self.cond = rxd.parse_hamqsl(HAMQSL_SAMPLE.encode())
+        self.cond = rxd.parse_albireo(ALBIREO_SAMPLE.encode())
 
     def test_conditions_and_time_of_day(self):
         s = {b: rxd.band_score(b, "day", self.cond, None)[0] for b in rxd.HF_BANDS}
@@ -441,8 +413,8 @@ class Planner(SwitchFile, unittest.TestCase):
         self.fetches += 1
         if not self.online:
             raise urllib.error.URLError("no route to host")
-        if url == rxd.HAMQSL_URL:
-            return HAMQSL_SAMPLE.encode()
+        if url == rxd.ALBIREO_URL:
+            return ALBIREO_SAMPLE.encode()
         raise urllib.error.URLError("not in this test")
 
     def planner(self, name, conf=None, js8=None):
@@ -468,7 +440,7 @@ class Planner(SwitchFile, unittest.TestCase):
         self.assertEqual((st["plan"], st["mode"], st["phase"]), ("auto", "wspr", "hold"))
         self.assertEqual(st["reason"], "20 m: best by conditions (SFI 124, K 2, day)")
         self.assertEqual(st["conditions"]["credit"],
-                         "Band conditions courtesy of N0NBH, www.hamqsl.com")
+                         rxd.CREDITS["albireo"])
         self.assertEqual(st["bands"], list(rxd.BAND_ORDER))  # every band, by default
         self.assertEqual(st["side"], "UPCONVERT")
         # the next rxd, on 20 m, stays and doesn't fetch again
@@ -528,7 +500,7 @@ class Planner(SwitchFile, unittest.TestCase):
         self.assertTrue(st["reason"].startswith("Scanning: 40 m, 1 of 3"), st["reason"])
         self.assertEqual(self.switched, [])  # 40 m is first: it's where we are
         self.assertIsNone(st["conditions"])
-        self.assertIn("hamqsl", st["conditions_error"])
+        self.assertIn("Albireo", st["conditions_error"])
         self.slots(bp, 12)           # 12 spots a slot on 40 m
         self.t[0] += 3 * 60          # past the 6 minute dwell
         bp.tick()
@@ -846,7 +818,7 @@ class SwitchingThroughRadio(SwitchFile, unittest.TestCase):
             try:
                 rx = FakeRx("wspr")
                 cond = rxd.Conditions(os.path.join(d, "c.json"),
-                                      fetch=lambda u, timeout=10: HAMQSL_SAMPLE.encode(),
+                                      fetch=lambda u, timeout=10: ALBIREO_SAMPLE.encode(),
                                       clock=lambda: DAY)
                 bp = rxd.BandPlanner(rx, None, conf_path=os.path.join(d, "conf.json"),
                                      data_dir=d, conditions=cond, clock=lambda: DAY,
@@ -882,7 +854,7 @@ class Api(SwitchFile, unittest.TestCase):
             rows = Radio.json()
             rx = FakeRx("wspr")
             cond = rxd.Conditions(os.path.join(d, "c.json"),
-                                  fetch=lambda u, timeout=10: HAMQSL_SAMPLE.encode(),
+                                  fetch=lambda u, timeout=10: ALBIREO_SAMPLE.encode(),
                                   clock=lambda: DAY)
             spawned = []
             rx.bands = rxd.BandPlanner(rx, None, conf_path=os.path.join(d, "conf.json"),
@@ -934,7 +906,7 @@ class Tui(unittest.TestCase):
         bp = {"plan": "auto", "mode": "wspr", "phase": "hold", "profile": "wspr",
               "reason": "20 m: best by conditions (SFI 124, K 2, day)", "next_at": DAY + 1800,
               "sun": {"part": "day", "words": "day"},
-              "conditions": {"source": "hamqsl", "sfi": 124, "a": 6, "k": 2}}
+              "conditions": {"source": "albireo", "sfi": 124, "a": 6, "k": 2}}
         self.app = tt.app_on("wspr")
         self.app.p.status["band_plan"] = bp
         self.posts = []
@@ -947,7 +919,7 @@ class Tui(unittest.TestCase):
         self.assertIn("20 m: best by conditions (SFI 124, K 2, day)", text)
         self.assertEqual(role, "ok")
         extra = self.t.band_plan_extra(self.app.p.status["band_plan"], g)
-        self.assertIn("N0NBH, hamqsl.com", extra)
+        self.assertIn("(Albireo)", extra)
         self.assertIn("next look", extra)
         man = self.t.band_plan_words({"plan": "manual", "reason": "Manual: staying on wspr"}, g)
         self.assertEqual(man[1], "label")

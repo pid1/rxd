@@ -24,7 +24,7 @@ It is receive only. Nothing in it transmits. It runs on a Raspberry Pi CM4 (it w
 
 ## An afternoon with rxd
 
-1. You start rxd on WSPR and put the band plan on Auto. It reads N0NBH's band conditions and the sun at your grid, and picks 20 m.
+1. You start rxd on WSPR and put the band plan on Auto. It reads Albireo's band conditions and the sun at your grid, and picks 20 m.
 2. Every two minutes rxd records a slot and runs `wsprd` on it. The spots go to WSPRnet under your call and grid.
 3. You set Auto to listen for JS8 instead. rxd decodes it itself. Heartbeats and CQs carry a grid, so those stations land on the map, beside the WSPR spots.
 4. Every half hour, by default, it looks again. When another band scores clearly better, rxd switches to it.
