@@ -64,6 +64,7 @@ class Base(unittest.TestCase):
         self.env = dict(os.environ, HOME=self.home, http_proxy=DEAD, https_proxy=DEAD,
                         HTTP_PROXY=DEAD, HTTPS_PROXY=DEAD, RXD_STATION=_paths.STATION)
         self.env.pop("RXD_CALLSIGNS_URL", None)
+        self.env.pop("RXD_CALLSIGNS", None)   # _paths points it nowhere; the install puts it in HOME
 
     def install(self, *args, ok=True):
         out = subprocess.run([sys.executable, os.path.join(self.src, "install.py"),
