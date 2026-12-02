@@ -41,6 +41,7 @@ import collections
 import ctypes
 import ctypes.util
 import json
+import math
 import os
 import queue
 import re
@@ -67,7 +68,7 @@ from scipy import signal as sps  # noqa: E402
 
 # rxd's version: the one place it is set. GET /api/v1/status reports it, and
 # the release workflow refuses a tag that doesn't match it.
-VERSION = "0.6.2"
+VERSION = "0.6.3"
 # The HTTP API's version: the N in /api/vN/. It goes up only when a client
 # written for the old one would misread the new one (docs/API.md).
 API_VERSION = 1
@@ -236,6 +237,7 @@ class Settings:
                 raise ValueError("decoder must be one of " + ", ".join(d for d in DECODERS if d))
             self.wspr_report = bool(p.get("wspr_report", True))
             self.hd_enabled, self.hd_program = hd_profile(p.get("hd"))
+            self.view = None   # browsing: where the captured band is centred (dial scale), or None
             self.version = getattr(self, "version", 0) + 1
 
     def snapshot(self):
@@ -248,7 +250,7 @@ class Settings:
                         volume=self.volume, gain_db=self.gain_db, squelch=self.squelch,
                         wspr_report=self.wspr_report, gain_auto=self.gain_auto,
                         audio=dict(self.audio), hd_enabled=self.hd_enabled,
-                        hd_program=self.hd_program, version=self.version)
+                        hd_program=self.hd_program, view=self.view, version=self.version)
 
     def upconverter(self):
         """The offset in effect for the current dial (call with the lock held)."""
@@ -260,7 +262,7 @@ class Settings:
 
     def update(self, freq=None, mode=None, bandwidth=None, gain_db=None,
                volume=None, squelch=Ellipsis, wspr_report=None, gain_auto=None,
-               hd_program=None, hd_enabled=None, **audio):
+               hd_program=None, hd_enabled=None, view=Ellipsis, **audio):
         with self.lock:
             if gain_auto is not None and not isinstance(gain_auto, bool):
                 raise ValueError("gain_auto must be true or false")
@@ -303,6 +305,12 @@ class Settings:
                 if not 0 <= volume <= 4:
                     raise ValueError("volume must be between 0 and 4")
                 self.volume = volume
+            if view is not Ellipsis:  # None (JSON null): back to the dial
+                if view is not None:
+                    view = float(view)
+                    if not 100e3 <= view <= 1.7e9:
+                        raise ValueError("view out of range")
+                self.view = view
             if squelch is not Ellipsis:  # None (JSON null) turns it off
                 if squelch is not None:
                     squelch = float(squelch)
@@ -1348,13 +1356,25 @@ class SignalFinder:
 
     def __init__(self):
         self.key = None
+        self.start = None
         self.n = 0
         self.signals = []
 
     def feed(self, p, start, stop, dt=0.1):
         """p: the FFT's linear power, bins across start..stop Hz (the dial's scale)."""
-        key = (len(p), round(start), round(stop))
+        key = (len(p), round(stop - start))
         db = 10 * np.log10(p + 1e-12)
+        if key == self.key and start != self.start:   # the band slid (browsing): slide the memory
+            k = int(round((start - self.start) / ((stop - start) / len(p))))
+            if abs(k) < len(p) // 2:
+                self.occ, self.pw = np.roll(self.occ, -k), np.roll(self.pw, -k)
+                if k > 0:
+                    self.occ[-k:], self.pw[-k:] = 0.0, p[-k:]
+                elif k < 0:
+                    self.occ[:-k], self.pw[:-k] = 0.0, p[:-k]
+            else:
+                self.key = None
+        self.start = start
         if key != self.key:   # retuned: start over
             self.key, self.occ, self.pw, self.n, self.signals = key, np.zeros(len(p)), p.copy(), 0, []
             self.floor = float(np.percentile(db, 20))
@@ -1394,8 +1414,17 @@ class SignalFinder:
             center = start + (lo + float((np.arange(len(w)) * w).sum() / w.sum()) + 0.5) * hz
             k = int(np.argmax(seg))
             peak, med = float(seg[k]), float(np.median(seg))
+            # carriers: local maxima 8 dB over the signal's median, 3 kHz apart, strongest first
+            cand = [i for i in range(len(seg)) if seg[i] - med >= 8 and
+                    (i == 0 or seg[i] >= seg[i - 1]) and (i == len(seg) - 1 or seg[i] >= seg[i + 1])]
+            peaks = []
+            for i in sorted(cand, key=lambda i: -seg[i]):
+                if all(abs(i - j) * hz >= 3000 for j in peaks) and len(peaks) < 4:
+                    peaks.append(i)
             sig = {"lo_hz": round(start + lo * hz), "hi_hz": round(start + (hi + 1) * hz),
                    "center_hz": round(center), "snr_db": round(peak - self.floor, 1),
+                   "peak_hz": round(start + (lo + k + 0.5) * hz),
+                   "carriers_hz": [round(start + (lo + i + 0.5) * hz) for i in peaks],
                    "active": round(float(occ.mean()), 2),
                    "on": bool(self.now[lo:hi + 1].mean() > 0.3)}
             kind = self.classify(sig, width, start + (lo + k + 0.5) * hz, peak - med)
@@ -1412,20 +1441,23 @@ class SignalFinder:
         for lo, hi, name, dial in DIGITAL_WINDOWS:
             if lo <= c <= hi:
                 return {"kind": name, "tune": {"freq": dial, "mode": "USB", "bandwidth": 3000}}
+        # The width tells what it is; the bandwidth to play it is the mode's
+        # standard, never the width measured: past that is splatter.
         if width >= 80000:
-            return {"kind": "WFM", "tune": {"freq": round(c, -3), "mode": "WFM", "bandwidth": 150000}}
+            return {"kind": "WFM", "tune": {"freq": round(c, -3), "mode": "WFM",
+                                            "bandwidth": DEFAULT_BW["WFM"]}}
         if width >= 3000 and carrier_db >= 8 and abs(peak_hz - c) <= width / 4:
-            bw = min(10000, max(5000, round(width, -3)))
-            return {"kind": "AM", "tune": {"freq": round(peak_hz, -2), "mode": "AM", "bandwidth": bw}}
+            return {"kind": "AM", "tune": {"freq": round(peak_hz, -2), "mode": "AM",
+                                           "bandwidth": DEFAULT_BW["AM"]}}
         if 7000 <= width < 30000:
-            bw = 12500 if width <= 16000 else 25000
-            return {"kind": "FM", "tune": {"freq": round(c, -2), "mode": "FM", "bandwidth": bw}}
+            return {"kind": "FM", "tune": {"freq": round(c, -2), "mode": "FM",
+                                           "bandwidth": DEFAULT_BW["FM"]}}
         if 1500 <= width < 4500:
-            bw = min(3000, max(1800, round(width, -2)))
             lsb = c < 10e6 and not 5.3e6 <= c <= 5.41e6     # 60 m is USB
             dial = sig["hi_hz"] + 200 if lsb else sig["lo_hz"] - 200
             return {"kind": "LSB" if lsb else "USB",
-                    "tune": {"freq": round(dial, -2), "mode": "LSB" if lsb else "USB", "bandwidth": bw}}
+                    "tune": {"freq": round(dial, -2), "mode": "LSB" if lsb else "USB",
+                             "bandwidth": DEFAULT_BW["LSB" if lsb else "USB"]}}
         if width < 1500 and sig["active"] < 0.85:
             return {"kind": "CW", "tune": {"freq": round(c - 700, -1), "mode": "USB", "bandwidth": 500}}
         return None
@@ -1452,6 +1484,7 @@ class Receiver:
         self.spectrum = None
         self.spectrum_at = 0.0
         self.finder = SignalFinder()
+        self.viewing = False
         self.squelch_open = True
         self.listeners = []          # (rate, queue) per streaming client
         self.listen_lock = threading.Lock()
@@ -1535,8 +1568,19 @@ class Receiver:
             return
         lo = self.MIN_OFF if self.chain.mode != "WFM" else 150000.0
         hi = self.MAX_OFF if self.chain.mode != "WFM" else 400000.0
-        if force or self.src.center is None or not lo <= abs(off) <= hi:
+        if snap.get("view") is not None:
+            # Browsing: the captured band slides to the view, as far as it can
+            # with the dial still inside it (lo to hi from its centre), so what
+            # plays keeps playing.
+            o = rf - (snap["view"] + snap["upconverter"])
+            o = math.copysign(min(max(abs(o), lo), hi), o if o else 1.0)
+            want = rf - o
+            if force or self.src.center is None or abs(want - self.src.center) > 500:
+                self.src.set_center(want)
+            self.viewing = True
+        elif force or self.src.center is None or not lo <= abs(off) <= hi or self.viewing:
             self.src.set_center(rf - self.chain.offset)
+            self.viewing = False
         self.offset = rf - self.src.center
 
     def block_len(self):
@@ -1774,6 +1818,7 @@ class Receiver:
                 "upconverter": upconverter_status(snap["upconverter"] > 0),
                 "level_dbfs": round(self.chain.level_db, 1) if self.chain else None,
                 "tuner_hz": self.src.center, "offset_hz": self.offset,
+                "view_hz": snap["view"],
                 "sample_rate": self.chain.rate if self.chain else None,
                 "dsp_cpu": round(self.cpu, 3), "blocks": self.blocks,
                 "dropped": self.dropped, "error": self.error,
@@ -4112,7 +4157,8 @@ class Api(BaseHTTPRequestHandler):
             if not isinstance(doc, dict):
                 raise ValueError("body must be a JSON object")
             unknown = set(doc) - {"freq", "mode", "bandwidth", "gain_db", "volume", "squelch",
-                                  "wspr_report", "gain_auto", "hd_program", "hd_enabled"} - \
+                                  "wspr_report", "gain_auto", "hd_program", "hd_enabled",
+                                  "view"} - \
                 {"audio_" + k for k in AUDIO_KEYS}
             if unknown:
                 raise ValueError("unknown field(s): " + ", ".join(sorted(unknown)))

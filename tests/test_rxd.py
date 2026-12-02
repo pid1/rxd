@@ -398,6 +398,33 @@ class Control(unittest.TestCase):
         except urllib.error.HTTPError as e:
             return e.code, json.load(e)
 
+    def wait_tuner(self, pred):
+        for _ in range(100):
+            st = self.api("GET", "/api/v1/status")[1]
+            if pred(st):
+                return st
+            time.sleep(0.05)
+        self.fail("tuner never moved: %s" % st["tuner_hz"])
+
+    def test_browsing_keeps_the_dial_and_comes_back(self):
+        self.addCleanup(self.api, "POST", "/api/v1/tune", {"view": None})
+        st = self.api("GET", "/api/v1/status")[1]
+        rf, up = st["freq"] + st["upconverter_hz"], st["upconverter_hz"]
+        home = st["tuner_hz"]
+        # a view 60 kHz up: the band slides there, the dial is unchanged
+        code, st = self.api("POST", "/api/v1/tune", {"view": st["freq"] + 60000})
+        self.assertEqual((code, st["view_hz"]), (200, st["freq"] + 60000))
+        st = self.wait_tuner(lambda s: abs(s["tuner_hz"] - (rf + 60000)) < 1)
+        self.assertEqual(st["freq"] + up, rf)
+        # as far as the dial can stay in the band: 100 kHz from its centre at most
+        self.api("POST", "/api/v1/tune", {"view": st["freq"] + 500000})
+        self.wait_tuner(lambda s: abs(s["tuner_hz"] - (rf + 100000)) < 1)
+        # and back where it was
+        code, st = self.api("POST", "/api/v1/tune", {"view": None})
+        self.assertIsNone(st["view_hz"])
+        self.wait_tuner(lambda s: abs(s["tuner_hz"] - home) < 1)
+        self.assertEqual(self.api("POST", "/api/v1/tune", {"view": 5})[0], 400)
+
     def test_http(self):
         code, st = self.api("GET", "/api/status")
         self.assertEqual(code, 200)

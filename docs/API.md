@@ -73,6 +73,7 @@ What rxd is doing. Clients poll it, about twice a second.
 | `level_dbfs` | number or null | Channel level |
 | `tuner_hz` | number | Where the tuner is, RF |
 | `offset_hz` | number | The software mixer's offset from it |
+| `view_hz` | number or null | Browsing: where the captured band was asked to centre (`view`), or null (0.6.3) |
 | `sample_rate` | int or null | Tuner sample rate |
 | `dsp_cpu` | number | Share of one core the DSP thread uses |
 | `blocks`, `dropped` | int | IQ blocks processed, and dropped for lack of time |
@@ -189,6 +190,7 @@ Changes tuning now. Any of these fields; the answer is the new status.
 | `wspr_report` | bool | report WSPR spots to WSPRnet |
 | `hd_program` | int | 0 (HD1) to 7 (HD8): the HD Radio program; changing it restarts nrsc5 |
 | `hd_enabled` | bool | HD Radio on this profile |
+| `view` | number or null | Browsing (0.6.3): centre the captured band here, Hz on the dial's scale, while the dial keeps playing. rxd slides it only as far as the dial stays inside the band (20 to 100 kHz from its centre; 150 to 400 kHz on WFM; HD Radio doesn't slide). null: back to the dial |
 | `audio_auto`, `audio_filter`, `audio_norm`, `audio_limit`, `audio_squelch` | bool | |
 | `audio_nr` | bool or null | null: by mode (on, except WFM) |
 
@@ -201,6 +203,22 @@ The captured band, about 10 times a second (each the average of every FFT in its
 `start_hz` and `stop_hz` (the band's edges), `dial_hz`, `passband`
 (`[low, high]` Hz, what is demodulated), `seq`, and `block` (the IQ block it was made from). All on the dial's scale.
 `503` until the first one is ready.
+
+`signals` (0.6.2): what's on the band, recomputed about twice a second from
+the last few seconds: each a run of FFT bins that has stood 6 dB over the
+noise floor at least a fifth of the time. Steady one-bin lines (the
+receiver's own spurs) and the band's edges are left out. Each signal:
+`lo_hz`, `hi_hz` (its extent, splatter included), `center_hz`, `peak_hz`
+(its strongest bin), `carriers_hz` (0.6.3: up to four carriers, local peaks
+8 dB over the signal's median and 3 kHz apart, strongest first; two channels
+bridged by splatter keep one each), `snr_db`, `active` (the fraction of the
+time it was on), `on` (on air now), `kind` (`AM`, `FM`, `WFM`, `LSB`, `USB`,
+`CW`, or inside a digital mode's window `FT8`, `FT4`, `JS8` or `WSPR`) and
+`tune` (`{"freq", "mode", "bandwidth"}`: the tuning that plays it). The
+bandwidth is the mode's standard (USB/LSB 2.8 kHz, AM 10 kHz, FM 12.5 kHz,
+WFM 150 kHz, CW 0.5 kHz, digital 3 kHz), never the width measured (0.6.3;
+0.6.2 used the width). A client that knows a channel plan names and tunes a
+signal on one as that channel; the browser UI does.
 
 ## GET /api/v1/profiles
 
