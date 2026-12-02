@@ -206,15 +206,21 @@ The captured band, about 10 times a second (each the average of every FFT in its
 
 `signals` (0.6.2): what's on the band, recomputed about twice a second from
 the last few seconds: each a run of FFT bins that has stood 6 dB over the
-noise floor at least a fifth of the time. Steady one-bin lines (the
-receiver's own spurs) and the band's edges are left out. Each signal:
+noise floor at least a fifth of the time. The band's edges are left out. Each signal:
 `lo_hz`, `hi_hz` (its extent, splatter included), `center_hz`, `peak_hz`
 (its strongest bin), `carriers_hz` (0.6.3: up to four carriers, local peaks
 8 dB over the signal's median and 3 kHz apart, strongest first; two channels
 bridged by splatter keep one each), `snr_db`, `active` (the fraction of the
 time it was on), `on` (on air now), `kind` (`AM`, `FM`, `WFM`, `LSB`, `USB`,
-`CW`, or inside a digital mode's window `FT8`, `FT4`, `JS8` or `WSPR`) and
-`tune` (`{"freq", "mode", "bandwidth"}`: the tuning that plays it). The
+`CW`, `carrier` (0.6.4: a narrow line always on: an AM station with nobody
+talking, or on no channel the receiver's own spur), or inside a digital
+mode's window `FT8`, `FT4`, `JS8` or `WSPR`), `tune` (`{"freq", "mode",
+"bandwidth"}`: the tuning that plays it) and `sure` (0.6.4: the kind's share
+of the votes). The kind is settled over the signal's history, not its latest
+shape: each look votes, votes fade with a 60 s half-life, and the kind
+changes only when another holds 60 % of them; a signal unheard for 120 s is
+forgotten and judged afresh. Steady one-bin spurs are no longer left out;
+they are `carrier`s (0.6.4). The
 bandwidth is the mode's standard (USB/LSB 2.8 kHz, AM 10 kHz, FM 12.5 kHz,
 WFM 150 kHz, CW 0.5 kHz, digital 3 kHz), never the width measured (0.6.3;
 0.6.2 used the width). A client that knows a channel plan names and tunes a
