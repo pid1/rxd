@@ -515,6 +515,28 @@ class Clients(Control):
             rxd.RADIO, rxd.spawn_switch = old_radio, old_spawn
             rxd._profiles["doc"] = None
 
+    def test_the_running_profile_picked_again_goes_back_to_its_tuning(self):
+        # Tuned by hand off js8, then js8 picked again: back on js8's own
+        # tuning, live (radio js8 would change nothing), and no restart.
+        old = rxd.RADIO, rxd.spawn_switch, self.rx.s.name, self.rx.s.snapshot()
+        spawned = []
+
+        def restore():
+            rxd.RADIO, rxd.spawn_switch, self.rx.s.name = old[:3]
+            self.rx.s.update(freq=old[3]["dial"], mode=old[3]["mode"], bandwidth=old[3]["bandwidth"])
+            rxd._profiles["doc"] = None
+        self.addCleanup(restore)
+        with tempfile.TemporaryDirectory() as d:
+            rxd.RADIO = self.fake_radio(d)
+            rxd._profiles["doc"] = None
+            rxd.spawn_switch = spawned.append
+            self.rx.s.name = "js8"
+            self.rx.s.update(freq=7200000, mode="LSB")
+            code, doc = self.api("POST", "/api/v1/profile", {"name": "js8"})
+            self.assertEqual(code, 200)
+            self.assertEqual((doc["retuned"], doc["freq"], doc["mode"]), ("js8", 7078000.0, "USB"))
+            self.assertEqual(spawned, [])
+
     def test_audio_stream(self):
         s = socket.create_connection(self.http.server_address, timeout=5)
         s.sendall(b"GET /api/audio?rate=12000 HTTP/1.0\r\n\r\n")

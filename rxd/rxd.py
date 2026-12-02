@@ -67,7 +67,7 @@ from scipy import signal as sps  # noqa: E402
 
 # rxd's version: the one place it is set. GET /api/v1/status reports it, and
 # the release workflow refuses a tag that doesn't match it.
-VERSION = "0.6.1"
+VERSION = "0.6.2"
 # The HTTP API's version: the N in /api/vN/. It goes up only when a client
 # written for the old one would misread the new one (docs/API.md).
 API_VERSION = 1
@@ -1305,6 +1305,132 @@ class AudioFx:
 
 # -------------------------------------------------------------------- engine
 
+# ------------------------------------------------------- signals in the band
+
+# Digital modes' windows: a signal inside one is that mode, tuned at its dial
+# (USB, 3 kHz), not guessed from its shape. (lo, hi, name, dial), on the dial's scale.
+def _windows():
+    out = []
+    ft8 = (1840000, 3573000, 5357000, 7074000, 10136000, 14074000, 18100000, 21074000,
+           24915000, 28074000, 50313000, 144174000)
+    ft4 = (3575000, 7047500, 10140000, 14080000, 18104000, 21140000, 24919000, 28180000,
+           50318000)
+    js8 = (1843500, 3578000, 5363000, 7078000, 10130000, 14078000, 18104000, 21078000,
+           24922000, 28078000, 50318000, 144178000)
+    wspr = (1836600, 3568600, 5364700, 7038600, 10138700, 14095600, 18104600, 21094600,
+            24924600, 28124600, 50293000, 144489000)
+    out += [(d, d + 3000, "FT8", d) for d in ft8]
+    out += [(d, d + 3000, "FT4", d) for d in ft4]
+    out += [(d, d + 3000, "JS8", d) for d in js8]
+    out += [(d + 1400, d + 1600, "WSPR", d) for d in wspr]
+    return tuple(out)
+
+
+DIGITAL_WINDOWS = _windows()
+
+
+class SignalFinder:
+    """Signals that keep coming back, from the spectrum rxd already makes.
+
+    Each FFT bin keeps how often, over the last few seconds, it has stood
+    6 dB over the noise floor. Runs of bins that do it at least a fifth of the
+    time are a signal: voice that comes and goes counts, a moment's noise
+    doesn't. Each gets a guess at what it is from its shape (width, a carrier,
+    a digital mode's window) and the tuning that would play it. A steady,
+    one-bin line is a spur of the receiver's own, and an edge of the band
+    captured is its filter, so neither is a signal."""
+
+    TAU = 4.0          # seconds of memory
+    OVER_DB = 6.0      # above the floor, to count
+    ACTIVE = 0.2       # of the time, to be a signal
+    EVERY = 5          # spectra between looks (about 2 a second)
+    MAX = 24
+
+    def __init__(self):
+        self.key = None
+        self.n = 0
+        self.signals = []
+
+    def feed(self, p, start, stop, dt=0.1):
+        """p: the FFT's linear power, bins across start..stop Hz (the dial's scale)."""
+        key = (len(p), round(start), round(stop))
+        db = 10 * np.log10(p + 1e-12)
+        if key != self.key:   # retuned: start over
+            self.key, self.occ, self.pw, self.n, self.signals = key, np.zeros(len(p)), p.copy(), 0, []
+            self.floor = float(np.percentile(db, 20))
+        a = min(1.0, dt / self.TAU)
+        self.floor += (float(np.percentile(db, 20)) - self.floor) * min(1.0, dt / 1.0)
+        self.now = db > self.floor + self.OVER_DB
+        self.occ += (self.now - self.occ) * a
+        self.pw += (p - self.pw) * a
+        self.n += 1
+        if self.n % self.EVERY == 0:
+            self.signals = self.find(start, stop)
+        return self.signals
+
+    def find(self, start, stop):
+        n = len(self.occ)
+        hz = (stop - start) / n
+        act = self.occ >= self.ACTIVE
+        # close gaps of up to 2 bins (a pause between syllables, an AM carrier's notch)
+        idx = np.flatnonzero(act)
+        runs = []
+        for i in idx:
+            if runs and i - runs[-1][1] <= 3:
+                runs[-1][1] = i
+            else:
+                runs.append([i, i])
+        pdb = 10 * np.log10(self.pw + 1e-12)
+        edge = max(2, n // 50)
+        out = []
+        for lo, hi in runs:
+            if lo < edge or hi >= n - edge:
+                continue
+            seg, occ = pdb[lo:hi + 1], self.occ[lo:hi + 1]
+            width = (hi - lo + 1) * hz
+            if hi - lo < 2 and float(occ.mean()) > 0.9:
+                continue          # a steady line: the receiver's own spur
+            w = self.pw[lo:hi + 1]
+            center = start + (lo + float((np.arange(len(w)) * w).sum() / w.sum()) + 0.5) * hz
+            k = int(np.argmax(seg))
+            peak, med = float(seg[k]), float(np.median(seg))
+            sig = {"lo_hz": round(start + lo * hz), "hi_hz": round(start + (hi + 1) * hz),
+                   "center_hz": round(center), "snr_db": round(peak - self.floor, 1),
+                   "active": round(float(occ.mean()), 2),
+                   "on": bool(self.now[lo:hi + 1].mean() > 0.3)}
+            kind = self.classify(sig, width, start + (lo + k + 0.5) * hz, peak - med)
+            if kind:
+                sig.update(kind)
+                out.append(sig)
+        out.sort(key=lambda x: -x["snr_db"])
+        return sorted(out[:self.MAX], key=lambda x: x["lo_hz"])
+
+    @staticmethod
+    def classify(sig, width, peak_hz, carrier_db):
+        """{"kind", "tune": {"freq", "mode", "bandwidth"}} for a signal, or None."""
+        c = sig["center_hz"]
+        for lo, hi, name, dial in DIGITAL_WINDOWS:
+            if lo <= c <= hi:
+                return {"kind": name, "tune": {"freq": dial, "mode": "USB", "bandwidth": 3000}}
+        if width >= 80000:
+            return {"kind": "WFM", "tune": {"freq": round(c, -3), "mode": "WFM", "bandwidth": 150000}}
+        if width >= 3000 and carrier_db >= 8 and abs(peak_hz - c) <= width / 4:
+            bw = min(10000, max(5000, round(width, -3)))
+            return {"kind": "AM", "tune": {"freq": round(peak_hz, -2), "mode": "AM", "bandwidth": bw}}
+        if 7000 <= width < 30000:
+            bw = 12500 if width <= 16000 else 25000
+            return {"kind": "FM", "tune": {"freq": round(c, -2), "mode": "FM", "bandwidth": bw}}
+        if 1500 <= width < 4500:
+            bw = min(3000, max(1800, round(width, -2)))
+            lsb = c < 10e6 and not 5.3e6 <= c <= 5.41e6     # 60 m is USB
+            dial = sig["hi_hz"] + 200 if lsb else sig["lo_hz"] - 200
+            return {"kind": "LSB" if lsb else "USB",
+                    "tune": {"freq": round(dial, -2), "mode": "LSB" if lsb else "USB", "bandwidth": bw}}
+        if width < 1500 and sig["active"] < 0.85:
+            return {"kind": "CW", "tune": {"freq": round(c - 700, -1), "mode": "USB", "bandwidth": 500}}
+        return None
+
+
 class Receiver:
     """Reader thread -> queue -> DSP thread -> sink."""
 
@@ -1325,6 +1451,7 @@ class Receiver:
         self.offset = 0.0
         self.spectrum = None
         self.spectrum_at = 0.0
+        self.finder = SignalFinder()
         self.squelch_open = True
         self.listeners = []          # (rate, queue) per streaming client
         self.listen_lock = threading.Lock()
@@ -1558,12 +1685,13 @@ class Receiver:
         w = np.hanning(n).astype(np.float32)
         p = (np.abs(np.fft.fft(x[: segs * n].reshape(segs, n) * w, axis=1)) ** 2).mean(axis=0)
         p = np.fft.fftshift(p) / (n * float(np.sum(w ** 2)) / n)
-        p = p.reshape(self.SPECTRUM_BINS, -1).mean(axis=1)
-        db = 10 * np.log10(p + 1e-12)
         rate = self.chain.rate
         # RF -> dial scale: take off the upconverter.
         to_dial = -snap["upconverter"]
         center = self.src.center + to_dial
+        signals = self.finder.feed(p, center - rate / 2, center + rate / 2, len(x) / rate)
+        p = p.reshape(self.SPECTRUM_BINS, -1).mean(axis=1)
+        db = 10 * np.log10(p + 1e-12)
         dial, bw, mode = snap["dial"], snap["bandwidth"], snap["mode"]
         if mode == "USB":
             band = [dial + 200, dial + 200 + bw]
@@ -1573,7 +1701,8 @@ class Receiver:
             band = [dial - bw / 2, dial + bw / 2]
         return {"bins": [round(float(v), 1) for v in db], "start_hz": center - rate / 2,
                 "stop_hz": center + rate / 2, "dial_hz": dial, "passband": band,
-                "seq": (self.spectrum or {}).get("seq", 0) + 1, "block": self.blocks}
+                "seq": (self.spectrum or {}).get("seq", 0) + 1, "block": self.blocks,
+                "signals": signals}
 
     def gate(self, audio, level):
         """Squelch: silence below level dBFS; opens at it, closes 3 dB under."""
@@ -4040,6 +4169,19 @@ class Api(BaseHTTPRequestHandler):
                     return self.send(503, {"error": "can't keep the switch's position: %s" % e})
                 log("the %s's switch confirmed on %s, for %s" % (
                     upconverter_name(), station_conf.side_word(confirm), name))
+        # The profile already running, tuned away from by hand: back to its own
+        # tuning, live. `radio NAME` would change nothing (it keeps live tuning
+        # on purpose), and a restart isn't needed.
+        rx = self.server.rx
+        if name == rx.s.name:
+            try:
+                rx.s.update(freq=row["freq"], mode=row["mode"], bandwidth=row.get("bandwidth"))
+            except (ValueError, TypeError) as e:
+                return self.send(400, {"error": str(e)})
+            log("back on %s's own tuning for an HTTP client" % name)
+            if rx.bands is not None:
+                rx.bands.manual_pick(name)
+            return self.send(200, dict(rx.status(), retuned=name))
         try:
             spawn_switch(name)
         except OSError as e:
