@@ -190,7 +190,7 @@ Changes tuning now. Any of these fields; the answer is the new status.
 | `wspr_report` | bool | report WSPR spots to WSPRnet |
 | `hd_program` | int | 0 (HD1) to 7 (HD8): the HD Radio program; changing it restarts nrsc5 |
 | `hd_enabled` | bool | HD Radio on this profile |
-| `view` | number or null | Browsing (0.6.3): centre the captured band here, Hz on the dial's scale, while the dial keeps playing. rxd slides it only as far as the dial stays inside the band (20 to 100 kHz from its centre; 150 to 400 kHz on WFM; HD Radio doesn't slide). null: back to the dial |
+| `view` | number or null | Browsing (0.6.3): centre the captured band here, Hz on the dial's scale, while the dial keeps playing. rxd slides it only as far as the dial stays inside the band (20 to 100 kHz from its centre; 150 to 400 kHz on WFM; HD Radio doesn't slide). null: back to the dial. Each change retunes the receiver: send it once a gesture ends, not on every step of it (the browser UI draws browsing and zoom itself from the spectra it has, and asks once, 0.6.5) |
 | `audio_auto`, `audio_filter`, `audio_norm`, `audio_limit`, `audio_squelch` | bool | |
 | `audio_nr` | bool or null | null: by mode (on, except WFM) |
 

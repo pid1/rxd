@@ -170,5 +170,27 @@ class Audio(unittest.TestCase):
         self.assertIn("The uConsole speaker starts muted", html)
 
 
+
+class Script(unittest.TestCase):
+    def test_no_function_declared_twice(self):
+        # a second top-level function of the same name silently replaces the
+        # first everywhere in the page (the map's clampView once did that to
+        # browsing's)
+        names = re.findall(r"^(?:async )?function (\w+)\(", page(), re.M)
+        dup = sorted({n for n in names if names.count(n) > 1})
+        self.assertEqual(dup, [])
+
+    def test_browsing_and_zoom_leave_the_radio_alone_till_the_gesture_ends(self):
+        html = page()
+        for fn in ("onPan", "onZoom", "viewChanged"):
+            body = re.search(r"^function %s\(.*?^}" % fn, html, re.M | re.S)
+            self.assertIsNotNone(body, fn)
+            self.assertNotIn("tune(", body.group(0), fn)
+        settle = re.search(r"^function settleView\(.*?^}", html, re.M | re.S).group(0)
+        self.assertIn("tune({view:", settle)
+        # a stall is time without a new block, not a count of replies
+        self.assertIn('now() - blocksAt > 1500) setText($("sRx"), "▲ No samples"', html)
+
+
 if __name__ == "__main__":
     unittest.main()
