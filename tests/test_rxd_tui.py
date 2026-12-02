@@ -1258,6 +1258,17 @@ class Drawing(unittest.TestCase):
             frame(app)
             self.assertEqual(app.view, view, name)
 
+    def test_a_retuned_profile_is_not_active(self):
+        # rxd keeps naming the profile it started; tuned off it, it's not on
+        app = app_on("wspr")
+        self.assertIn("● Active", frame(app).text())
+        f = app.p.status["freq"]
+        app.p.status["freq"] = 7200000.0
+        self.assertNotIn("● Active", frame(app).text())
+        app.p.status["freq"] = f
+        app.p.status["mode"] = "LSB"
+        self.assertNotIn("● Active", frame(app).text())
+
     def test_js8_80x24(self):
         app = app_on("ghostnet")
         c = frame(app)

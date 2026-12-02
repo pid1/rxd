@@ -320,6 +320,32 @@ class RadioTest(unittest.TestCase):
         self.radio("off")
         self.assertEqual(self.saved("vhf")["frequency"], 146550000.0)
 
+    def test_a_channel_keeps_its_frequency(self):
+        # Manual tuned to 40 m while cb19 ran (2026-12-02): leaving it saved
+        # 7.239 MHz LSB into CB 19, and the Listen view lost the channel.
+        ch = self.r.PROFILES["cb19"]
+        self.run_unit("cb19")
+        self.rxd.status = {"freq": 7239000.0, "mode": "LSB", "bandwidth": 2800.0, "gain_db": 3.7}
+        self.radio("js8")
+        p = self.r.profile("cb19")
+        self.assertEqual((p["frequency"], p["demod"]), (ch["frequency"], "AM"))
+        with self.assertRaises(SystemExit):   # nor saved there by name
+            self.run_unit("cb19")
+            self.radio("save", "cb19")
+        # on the channel, its settings are saved as any profile's are
+        self.run_unit("cb19")
+        self.rxd.status = {"freq": ch["frequency"], "mode": "AM", "squelch": -60.0}
+        self.radio("js8")
+        p = self.saved("cb19")
+        self.assertEqual(p["frequency"], ch["frequency"])
+        self.assertEqual(p["demod_settings"]["squelchLevel"], -60.0)
+
+    def test_a_channel_saved_off_its_frequency_is_the_channel_again(self):
+        self.write_saved("cb19", dict(self.r.PROFILES["cb19"], frequency=7239000.0, demod="LSB"))
+        p = self.r.profile("cb19")
+        self.assertEqual((p["frequency"], p["demod"]), (self.r.PROFILES["cb19"]["frequency"], "AM"))
+        self.assertEqual(p["frequency"], 27185000.0)
+
     def test_save_active_and_new_name(self):
         self.run_unit("vhf")
         self.rxd.status = {"freq": 146580000.0, "mode": "FM", "bandwidth": 12500.0,

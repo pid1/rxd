@@ -100,6 +100,10 @@ radio help
 - **Each one resumes:** switching saves the profile being left, into
   `~/.config/rxd/radio/NAME.json`. The defaults are in `radio` and the station
   file, and are only starting points.
+- **Channels stay channels:** a CB, GMRS/FRS or NOAA weather channel keeps its
+  frequency and mode. Tuned away from it, leaving it saves nothing into it, and
+  `radio save cb19` refuses (save under a new name instead); on the channel,
+  its gain, squelch and audio are saved as any profile's are.
 - **rxd reads only NAME.json:** `radio` writes the merged profile there
   before it starts `rxd@NAME`. Edit it while it plays and
   `systemctl --user kill -s HUP rxd@NAME` re-reads it.
@@ -156,9 +160,11 @@ rxd chooses the JS8 or WSPR band itself when its **band plan** is on Auto
 `POST /api/v1/bands {"plan": "auto"}`). On Manual it stays put. Picking a
 band yourself, from a picker or with `radio NAME`, sets it to Manual.
 
-- **With internet** it ranks the bands by N0NBH's calculated band conditions
-  from hamqsl.com (SFI, A and K, day and night per band group), NOAA SWPC's
-  solar flux and K index if hamqsl doesn't answer. It fetches at most every
+- **With internet** it ranks the bands by Albireo's calculated band
+  conditions from albireo.cygnusstrategy.com (SFI, A and K, day and night per
+  band group, from NOAA SWPC data and ITU-R models; free, no key, and rxd
+  sends no location), NOAA SWPC's solar flux and K index if Albireo doesn't
+  answer. It fetches at most every
   45 minutes, with a 10 s timeout, and caches them on disk. It combines them
   with the sun at the station's grid (day, gray line or night) and with what
   rxd has heard on each band at this hour.
@@ -183,7 +189,7 @@ band yourself, from a picker or with `radio NAME`, sets it to Manual.
 - **State:** settings in `~/.config/rxd/bands.json`; where the plan is in
   `~/.local/share/rxd/bandplan.json`; the last conditions in
   `~/.local/share/rxd/conditions.json`. `RXD_BANDS=off` in `/etc/rxd/rxd.env`
-  turns it off; `RXD_HAMQSL`, `RXD_SWPC_FLUX` and `RXD_SWPC_KP` point its
+  turns it off; `RXD_ALBIREO`, `RXD_SWPC_FLUX` and `RXD_SWPC_KP` point its
   fetches elsewhere.
 
 ### WSPR

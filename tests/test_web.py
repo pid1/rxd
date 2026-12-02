@@ -89,10 +89,13 @@ class Themes(unittest.TestCase):
 
     def test_no_external_requests(self):
         html = page()
-        # nothing loads from elsewhere; the one outside link is N0NBH's credit, followed only when tapped
+        # nothing loads from elsewhere; the outside links are Albireo's credit and
+        # callsigns' QRZ pages, followed only when tapped
         self.assertEqual(re.findall(r"""(?:src|href)\s*=\s*["']?(?:https?:)?//""", html),
                          ['href = "https://'])
-        self.assertIn('a.href = "https://www.hamqsl.com/solar.html"', html)
+        self.assertIn('a.href = "https://albireo.cygnusstrategy.com/"', html)
+        self.assertIn('const QRZ = "https://www.qrz.com/db/";', html)
+        self.assertNotIn("hamqsl", html)
         self.assertEqual(re.findall(r"""\.src\s*=\s*["'](?:https?:)?//""", html), [])
         self.assertEqual(re.findall(r"url\(\s*['\"]?(?:https?:)?//", html), [])
         self.assertNotIn("@import", html)

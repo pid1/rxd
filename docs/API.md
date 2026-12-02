@@ -126,7 +126,12 @@ for 3 minutes. No precise position is ever in the status: only grids.
 `enabled`, `call`, `grid`, `sent`, `pending`, `online`, `error`, or `reason`
 when it can't report. `grid` is the station's grid at the moment, which a GPS
 fix can change while rxd runs; each spot is reported with the grid it was
-heard at.
+heard at. `set_aside` (added in 0.6.1): false decodes kept out of the spots,
+the map, the band plan and WSPRnet, `{"count", "recent"}`, `recent` the last
+five as `{"time", "call", "grid", "snr", "dbm", "freq", "why"}`. A spot is set
+aside only when no transmitter could have sent it: a callsign no country
+issues (by its form, and by cty.dat's prefixes when the callsign database is
+installed) or a power WSPR can't encode.
 
 **`js8_decoder`**: `engine` (`rxd`), `version`, `submodes`, `state`, `slot`,
 `last`, `error`, `skipped`, `cpu_pct`, `jsc` (the JSC word table is
@@ -192,7 +197,7 @@ An unknown field, or a value out of range, is `400` and changes nothing.
 
 ## GET /api/v1/spectrum
 
-The captured band, about 5 times a second: `bins` (512 numbers, dB),
+The captured band, about 10 times a second (each the average of every FFT in its ~100 ms block): `bins` (512 numbers, dB),
 `start_hz` and `stop_hz` (the band's edges), `dial_hz`, `passband`
 (`[low, high]` Hz, what is demodulated), `seq`, and `block` (the IQ block it was made from). All on the dial's scale.
 `503` until the first one is ready.

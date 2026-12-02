@@ -771,7 +771,7 @@ def band_plan_extra(bp, g):
     words = (sun.get("words") or "").capitalize()
     c = bp.get("conditions")
     if c:
-        who = "N0NBH, hamqsl.com" if c.get("source") == "hamqsl" else "NOAA SWPC"
+        who = {"albireo": "Albireo", "hamqsl": "hamqsl.com"}.get(c.get("source"), "NOAA SWPC")
         text = "SFI %s %s K %s (%s)" % (c.get("sfi"), g.dot, c.get("k"), who)
     else:
         text = "No band conditions (offline?)"
@@ -1985,6 +1985,18 @@ class App:
     def active_name(self, s):
         return s["status"].get("profile") or (s["profiles"] or {}).get("active")
 
+    def is_on(self, p, s):
+        """p is the profile rxd is playing and the dial and mode are still its
+        own: rxd keeps naming the profile it started after a retune."""
+        st = s["status"]
+        if p.get("name") != self.active_name(s):
+            return False
+        f, m = st.get("freq"), st.get("mode")
+        if isinstance(f, (int, float)) and isinstance(p.get("freq"), (int, float)) \
+                and abs(p["freq"] - f) >= 1:
+            return False
+        return not (m and p.get("mode") and m != p["mode"])
+
     def active_profile(self, s):
         n = self.active_name(s)
         return next((p for p in self.profile_list(s) if p.get("name") == n), None)
@@ -2275,7 +2287,7 @@ class App:
         st = s["status"]
         if self.switching:
             self.say("Already switching to %s" % self.switching["name"])
-        elif p.get("name") == self.active_name(s):
+        elif self.is_on(p, s):
             self.say("Already on %s" % p.get("name"))
         elif not s["reachable"]:
             self.say("Not switched: can't reach rxd", "err")
@@ -2685,7 +2697,7 @@ class App:
         """(text, role, state text, state role) for one picker entry."""
         g = self.g
         st = s["status"]
-        active = p.get("name") == self.active_name(s) and not self.switching
+        active = self.is_on(p, s) and not self.switching
         mark = g.cursor if i == self.cursor else " "
         if active:
             state, srole = g.rx + " Active", "ok"
