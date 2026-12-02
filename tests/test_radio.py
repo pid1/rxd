@@ -341,10 +341,12 @@ class RadioTest(unittest.TestCase):
         self.assertEqual(p["demod_settings"]["squelchLevel"], -60.0)
 
     def test_a_channel_saved_off_its_frequency_is_the_channel_again(self):
-        self.write_saved("cb19", dict(self.r.PROFILES["cb19"], frequency=7239000.0, demod="LSB"))
+        self.write_saved("cb19", dict(self.r.PROFILES["cb19"], frequency=7239000.0, demod="LSB",
+                                      demod_settings={"bandwidth": 2800.0}))
         p = self.r.profile("cb19")
         self.assertEqual((p["frequency"], p["demod"]), (self.r.PROFILES["cb19"]["frequency"], "AM"))
         self.assertEqual(p["frequency"], 27185000.0)
+        self.assertEqual(p["demod_settings"]["bandwidth"], 10000.0)   # AM's, not LSB's 2.8 kHz
 
     def test_save_active_and_new_name(self):
         self.run_unit("vhf")
@@ -553,7 +555,8 @@ class RadioTest(unittest.TestCase):
         self.assertEqual(rows["js8"], {"name": "js8", "description": "JS8, 40 m",
                                        "freq": 7078000.0, "mode": "USB", "upconvert": True,
                                        "js8": True, "decoder": "js8", "band": "40m",
-                                       "plan": True, "group": "JS8", "saved": True})
+                                       "plan": True, "group": "JS8", "bandwidth": 3000.0,
+                                       "saved": True})
         self.assertEqual((rows["ghostnet"]["band"], rows["ghostnet"]["plan"]), ("40m", False))
         self.assertEqual((rows["wspr"]["decoder"], rows["wspr"]["js8"], rows["wspr"]["freq"]),
                          ("wspr", False, 7038600.0))

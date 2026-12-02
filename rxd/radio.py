@@ -332,7 +332,11 @@ def profile(name):
     if not p:
         die("no profile '%s' (have: %s)" % (name, ", ".join(known())))
     if name in FIXED:  # a channel saved off its frequency (before 0.6.1) is the channel again
-        p["frequency"], p["demod"] = PROFILES[name]["frequency"], PROFILES[name]["demod"]
+        ch = PROFILES[name]
+        if p.get("demod") != ch["demod"]:   # and its bandwidth was the other mode's
+            p["demod_settings"] = dict(p.get("demod_settings") or {},
+                                       bandwidth=ch["demod_settings"]["bandwidth"])
+        p["frequency"], p["demod"] = ch["frequency"], ch["demod"]
     return p
 
 
@@ -704,6 +708,7 @@ def main():
                          "band": band_of(float(p["frequency"])),
                          "plan": n in BAND_PLAN,
                          "group": group(n, p),
+                         "bandwidth": (p.get("demod_settings") or {}).get("bandwidth"),
                          "saved": os.path.isfile(os.path.join(STATE, n + ".json"))})
         print(json.dumps({"active": active(), "profiles": rows}))
     elif a.cmd is None:

@@ -207,7 +207,7 @@ The captured band, about 10 times a second (each the average of every FFT in its
 `radio`'s profiles: `{"active": NAME, "profiles": [...]}`, each with `name`,
 `description`, `freq`, `mode`, `upconvert` (bool: through the upconverter),
 `js8` (bool), `decoder`, `band` (`"40m"` or null), `plan` (bool: the band plan
-may pick it), `group` and `saved` (bool: has saved state). `503` when `radio`
+may pick it), `group`, `bandwidth` (Hz; 0.6.2) and `saved` (bool: has saved state). `503` when `radio`
 can't be run.
 
 `group` (added in rxd 0.6.0) is where a client lists the profile:
@@ -224,6 +224,10 @@ sends no `group`; the browser UI then groups by mode as it used to.
 the next one starts, so the answer is `202 {"switching": NAME}` and the
 status stops answering for a few seconds. `400` for a name `radio` doesn't
 list. A switch made this way puts the band plan on Manual.
+
+NAME already running (tuned away from it by hand, say) is retuned to its own
+frequency, mode and bandwidth in place, with no restart: the answer is
+`200` and the status, with `"retuned": NAME` (0.6.2; before, nothing changed).
 
 **Across the switch.** When the upconverter has a switch a person flips and
 NAME needs the other side from the position confirmed (or none is), add

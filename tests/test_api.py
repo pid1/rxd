@@ -244,11 +244,13 @@ class Switch(unittest.TestCase):
     def test_same_side_and_same_profile_need_nothing(self):
         self.api("POST", "/api/v1/switch", {"position": "bypass"})
         self.assertEqual(self.api("POST", "/api/v1/profile", {"name": "fm-105.3"})[0], 202)
-        # the profile already up (js8) asks nothing, whatever the switch
+        # the profile already up (js8) asks nothing, whatever the switch: it's
+        # retuned to its own tuning in place, without a restart
         self.addCleanup(setattr, self.rx.s, "name", self.rx.s.name)
         self.rx.s.name = "js8"
-        self.assertEqual(self.api("POST", "/api/v1/profile", {"name": "js8"})[0], 202)
-        self.assertEqual(self.spawned, ["fm-105.3", "js8"])
+        code, doc = self.api("POST", "/api/v1/profile", {"name": "js8"})
+        self.assertEqual((code, doc.get("retuned")), (200, "js8"))
+        self.assertEqual(self.spawned, ["fm-105.3"])
 
 
 if __name__ == "__main__":
