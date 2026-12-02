@@ -343,6 +343,7 @@ canvas[hidden]{display:none}
 .wfsw{display:block;height:10px;border:1px solid var(--rule)}
 .wfctl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto auto;gap:0 16px;align-items:center}
 .snapm{margin:4px 0 0}
+.backt{margin-left:auto;min-height:44px;padding:4px 14px;font-weight:700}
 .snapm:has(#snapT:empty){display:none}
 
 /* ------------------------------------------------ narrower: one column, in a sensible order */
@@ -620,7 +621,8 @@ canvas[hidden]{display:none}
   </div>
 </section>
 <section class="sec scope" id="scope" data-v="manual" data-live>
-  <div class="sech"><h2>Spectrum</h2><span id="tapHint" class="sub">Tap or click to tune</span></div>
+  <div class="sech"><h2>Spectrum</h2><span id="tapHint" class="sub">Tap or click to tune</span>
+    <button type="button" class="btn backt" id="backTune" hidden>◀ Back</button></div>
   <div class="plot">
     <canvas id="spec" aria-label="Spectrum. Click to tune."></canvas>
     <canvas id="wf" aria-label="Waterfall. Click to tune."></canvas>
@@ -894,6 +896,7 @@ function renderConn() {
 
 function applyStatus(s) {
   st = s;
+  if (s.view_hz == null && !held("view")) viewWant = null;
   if (switching && s.profile === switching.name) finishSwitch();
   if (!held("freq")) localFreq = s.freq;
   if (!held("mode")) localMode = s.mode;
@@ -1017,6 +1020,7 @@ function renderHead() {
   setText($("hFreq"), fp[0] + " " + fp[1]); setText($("hUnit"), "MHz " + modeWord(localMode || st.mode));
   const t = title + " · rxd";
   if (document.title !== t) document.title = t;
+  renderBack();
   const stn = st.station || {};
   setText($("hSta"), [stn.call, stn.grid].filter(Boolean).join(" ") || "Not set", stn.call || stn.grid ? "" : "dimc");
   const c = st.clock || {};
@@ -1148,9 +1152,31 @@ document.addEventListener("keydown", e => {
   e.preventDefault();
 });
 let wheelAcc = 0;
+// Browsing: a sideways swipe (two fingers on a trackpad) over the spectrum or
+// waterfall slides the band shown, and what's playing keeps playing. rxd
+// slides it as far as the dial stays inside it; Back recentres on the dial.
+let viewWant = null;
+function viewLimit() { return st && st.mode === "WFM" ? 400000 : 100000; }
+function onPan(e) {
+  if (!last || !st || conn !== "ok") return;
+  const r = e.currentTarget.getBoundingClientRect(), span = last.stop_hz - last.start_hz;
+  const px = e.deltaMode === 1 ? e.deltaX * 16 : e.deltaX;
+  const cur = viewWant != null ? viewWant : (last.start_hz + last.stop_hz) / 2;
+  const lim = viewLimit(), dial = localFreq != null ? localFreq : st.freq;
+  viewWant = Math.max(dial - lim, Math.min(dial + lim, cur + px / r.width * span));
+  tune({view: Math.round(viewWant)}, 120);
+  renderBack();
+}
+function renderBack() {
+  const b = $("backTune"), on = viewWant != null || (st && st.view_hz != null);
+  b.hidden = !on;
+  if (on) setText(b, "◀ Back to " + ($("hTitle").textContent || "the dial"));
+}
+$("backTune").onclick = () => { viewWant = null; tune({view: null}, 0); renderBack(); };
 function onWheel(e) {
   if ($("ctl").disabled) return;
   e.preventDefault();
+  if ((e.currentTarget === spec || e.currentTarget === wf) && Math.abs(e.deltaX) > Math.abs(e.deltaY)) { onPan(e); return; }
   wheelAcc += e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY;
   while (Math.abs(wheelAcc) >= 100) { stepBy(wheelAcc < 0 ? 1 : -1); wheelAcc -= Math.sign(wheelAcc) * 100; }
 }
@@ -1322,35 +1348,59 @@ function drawSpec(s) {
 // a saved channel or station it's on, else by its mode and width; tapping one
 // tunes its frequency, mode and bandwidth together, with Undo.
 let hlOn = load("highlight") !== "off", snapPrev = null;
-function sigName(sg) {
-  const t = sg.tune, all = profiles ? profiles.profiles : [];
-  // On a channel plan (CB, GMRS/FRS, weather) the channel is the best guess,
-  // whatever shape shows: a quiet AM station is just its carrier. Else a saved
-  // station of the same mode, there.
-  let near = null, best = 2500;
-  for (const q of all) {
-    const dd = Math.abs(q.freq - sg.center_hz);
-    if (CHANNEL_GROUPS.indexOf(pgroup(q)) >= 0 && dd <= best) { near = q; best = dd; }
-  }
-  near = near || all.find(q => !pdec(q) && q.mode === t.mode &&
-    Math.abs(q.freq - t.freq) <= (t.mode === "AM" || t.mode === "FM" ? 2500 : 300));
-  if (near) return {label: pdesc(near), tune: {freq: near.freq, mode: near.mode, bandwidth: near.bandwidth || t.bandwidth}};
-  const bw = t.bandwidth >= 10000 ? Math.round(t.bandwidth / 1000) + " kHz" : trim(t.bandwidth / 1000, 1) + " kHz";
-  return {label: /^(FT8|FT4|JS8|WSPR)$/.test(sg.kind) ? sg.kind : sg.kind + " · " + bw, tune: t};
+// What a signal is, as the things to show: each carrier on a known channel
+// (CB, GMRS/FRS, weather) is that channel, at the channel's own width and
+// bandwidth, so splatter past it stays with it; anything else is one item at
+// the passband its mode's standard bandwidth would play.
+function passband(t) {
+  return t.mode === "USB" ? [t.freq + 200, t.freq + 200 + t.bandwidth] :
+    t.mode === "LSB" ? [t.freq - 200 - t.bandwidth, t.freq - 200] : [t.freq - t.bandwidth / 2, t.freq + t.bandwidth / 2];
 }
-function sigsNow() { return hlOn && last && Array.isArray(last.signals) ? last.signals : []; }
+function sigItems(sg) {
+  const all = profiles ? profiles.profiles : [], out = [], seen = new Set();
+  const at = sg.carriers_hz && sg.carriers_hz.length ? sg.carriers_hz : [sg.peak_hz || sg.center_hz];
+  for (const c of at) {
+    let q = null, best = 4000;
+    for (const p of all) {
+      const dd = Math.abs(p.freq - c);
+      if (CHANNEL_GROUPS.indexOf(pgroup(p)) >= 0 && dd <= best) { q = p; best = dd; }
+    }
+    if (!q || seen.has(q.name)) continue;
+    seen.add(q.name);
+    const tune = {freq: q.freq, mode: q.mode, bandwidth: q.bandwidth || sg.tune.bandwidth};
+    const pb = passband(tune);
+    out.push({label: pdesc(q), lo: pb[0], hi: pb[1], tune: tune, on: sg.on, snr: sg.snr_db});
+  }
+  if (out.length) return out;
+  const t = sg.tune, st8 = all.find(q => !pdec(q) && q.mode === t.mode &&
+    Math.abs(q.freq - t.freq) <= (t.mode === "AM" || t.mode === "FM" ? 2500 : 300));
+  const tune = st8 ? {freq: st8.freq, mode: st8.mode, bandwidth: st8.bandwidth || t.bandwidth} : t;
+  const bw = tune.bandwidth >= 10000 ? Math.round(tune.bandwidth / 1000) + " kHz" : trim(tune.bandwidth / 1000, 1) + " kHz";
+  const pb = passband(tune);
+  return [{label: st8 ? pdesc(st8) : /^(FT8|FT4|JS8|WSPR)$/.test(sg.kind) ? sg.kind : sg.kind + " · " + bw,
+    lo: pb[0], hi: pb[1], tune: tune, on: sg.on, snr: sg.snr_db}];
+}
+function sigsNow() {
+  if (!hlOn || !last || !Array.isArray(last.signals)) return [];
+  const out = [], names = new Set();
+  for (const sg of last.signals) for (const it of sigItems(sg)) {
+    if (names.has(it.label + it.tune.freq)) continue;   // one bracket a channel
+    names.add(it.label + it.tune.freq); out.push(it);
+  }
+  return out;
+}
 function drawSignals(g, s, X, ph, d) {
   const sigs = sigsNow();
   if (!sigs.length) return;
   const placed = [];
   g.font = "600 " + Math.round(12 * d) + "px " + FONT_TEXT; g.textBaseline = "top"; g.textAlign = "left";
-  for (const sg of sigs.slice().sort((a, b) => b.snr_db - a.snr_db)) {
-    const a = X(sg.lo_hz), b = Math.max(X(sg.hi_hz), a + 2 * d), top = 4 * d, tick = 8 * d;
+  for (const sg of sigs.slice().sort((a, b) => b.snr - a.snr)) {
+    const a = X(sg.lo), b = Math.max(X(sg.hi), a + 2 * d), top = 4 * d, tick = 8 * d;
     g.fillStyle = rgba(col.trace, sg.on ? .16 : .08); g.fillRect(a, top, b - a, ph - top);
     g.strokeStyle = col.fg; g.lineWidth = 1.5 * d; g.setLineDash(sg.on ? [] : [3 * d, 3 * d]);
     g.beginPath(); g.moveTo(a, top + tick); g.lineTo(a, top); g.lineTo(b, top); g.lineTo(b, top + tick); g.stroke();
     g.setLineDash([]);
-    const t = (sg.on ? "● " : "") + sigName(sg).label, w = g.measureText(t).width;
+    const t = (sg.on ? "● " : "") + sg.label, w = g.measureText(t).width;
     let x = Math.min(g.canvas.width - w - 2 * d, Math.max(2 * d, (a + b) / 2 - w / 2));
     if (placed.some(([p, q]) => x < q + 6 * d && x + w > p - 6 * d)) continue;   // no label over another
     placed.push([x, x + w]);
@@ -1361,10 +1411,9 @@ function drawSignals(g, s, X, ph, d) {
 // the signal a tap at f (Hz) lands in, a few pixels' slack either side
 function sigAt(f, span, px) {
   const pad = span / px * 4;
-  return sigsNow().find(sg => f >= sg.lo_hz - pad && f <= sg.hi_hz + pad) || null;
+  return sigsNow().find(sg => f >= sg.lo - pad && f <= sg.hi + pad) || null;
 }
-function snapTo(sg) {
-  const n = sigName(sg);
+function snapTo(n) {
   snapPrev = st ? {freq: st.freq, mode: st.mode, bandwidth: st.bandwidth} : null;
   localFreq = n.tune.freq; localMode = n.tune.mode; renderFreq();
   tune({freq: n.tune.freq, mode: n.tune.mode, bandwidth: n.tune.bandwidth}, 0);

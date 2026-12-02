@@ -110,6 +110,39 @@ class Finding(unittest.TestCase):
         b.add(b.start, b.start + 2000, 20)
         self.assertEqual(b.run(), [])
 
+    def test_two_channels_bridged_by_splatter_keep_their_carriers(self):
+        b = Band(27.1e6)
+        for ch in (27.065e6, 27.075e6):           # CB 9 and 10, splatter between them
+            b.add(ch - 100, ch + 100, 30)
+        b.add(27.065e6 - 4000, 27.075e6 + 4000, 10)
+        s = near(b.run(), 27.07e6)
+        self.assertEqual(len(s), 1, s)
+        got = sorted(s[0]["carriers_hz"])
+        self.assertEqual(len(got), 2, got)
+        self.assertAlmostEqual(got[0], 27.065e6, delta=300)
+        self.assertAlmostEqual(got[1], 27.075e6, delta=300)
+
+    def test_the_standard_bandwidth_not_the_width_seen(self):
+        b = Band(27.1e6)
+        b.add(27.1e6 - 9000, 27.1e6 + 9000, 12)   # splattering 18 kHz wide
+        b.add(27.1e6 - 100, 27.1e6 + 100, 30)
+        s = near(b.run(), 27.1e6)
+        self.assertEqual(s[0]["tune"]["bandwidth"], 10000.0)
+
+    def test_sliding_the_band_keeps_what_was_heard(self):
+        f = rxd.SignalFinder()
+        b = Band(27.1e6)
+        b.add(27.1e6 - 3000, 27.1e6 + 3000, 12)
+        b.add(27.1e6 - 100, 27.1e6 + 100, 30)
+        b.run(finder=f)
+        moved = Band(27.15e6)                     # the band 50 kHz up: the signal is still in it
+        moved.add(27.1e6 - 3000, 27.1e6 + 3000, 12)
+        moved.add(27.1e6 - 100, 27.1e6 + 100, 30)
+        sig = []
+        for i in range(5):                        # half a second: not enough to learn it anew
+            sig = f.feed(moved.frame(i), moved.start, moved.stop, 0.1)
+        self.assertEqual([x["kind"] for x in near(sig, 27.1e6)], ["AM"])
+
     def test_retuning_starts_over(self):
         f = rxd.SignalFinder()
         b = Band(27.1e6)
