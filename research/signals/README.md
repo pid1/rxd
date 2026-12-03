@@ -30,6 +30,14 @@ Then wherever there is numpy, scipy and matplotlib:
 python3 analyse.py ~/signals/data
 ```
 
+Or, to copy new recordings from the receiver, refit, and land the new
+`results/` on main through a pull request in one go (it waits for CI before
+merging):
+
+```bash
+PYTHON=python-with-numpy research/signals/update.sh USER@RECEIVER
+```
+
 ## The method
 
 See `docs/signal-classification.md` for the features, the labels and the
