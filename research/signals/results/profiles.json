@@ -15,49 +15,49 @@
  },
  "classes": {
   "AM": {
-   "n": 170,
+   "n": 297,
    "mean": {
-    "width_hz": 3.6357,
-    "carrier_db": 15.7383,
-    "carrier_sd_db": 3.5203,
-    "mirror": 0.2832,
-    "tilt": -0.0651,
-    "duty": 0.9215,
-    "level_sd_db": 2.8967,
-    "peak_sd_hz": 1.7102
+    "width_hz": 3.5631,
+    "carrier_db": 14.0394,
+    "carrier_sd_db": 3.7058,
+    "mirror": 0.3102,
+    "tilt": -0.077,
+    "duty": 0.862,
+    "level_sd_db": 3.1679,
+    "peak_sd_hz": 1.5812
    },
    "sd": {
-    "width_hz": 0.2616,
-    "carrier_db": 6.7898,
-    "carrier_sd_db": 1.5075,
-    "mirror": 0.4589,
-    "tilt": 0.4998,
-    "duty": 0.1822,
-    "level_sd_db": 1.1405,
-    "peak_sd_hz": 1.2093
+    "width_hz": 0.3766,
+    "carrier_db": 7.5738,
+    "carrier_sd_db": 1.9693,
+    "mirror": 0.4596,
+    "tilt": 0.4712,
+    "duty": 0.2378,
+    "level_sd_db": 1.5381,
+    "peak_sd_hz": 1.2373
    }
   },
   "LSB": {
-   "n": 111,
+   "n": 155,
    "mean": {
-    "width_hz": 3.4779,
-    "carrier_db": 7.4022,
-    "carrier_sd_db": 5.2406,
+    "width_hz": 3.4697,
+    "carrier_db": 7.288,
+    "carrier_sd_db": 5.459,
     "mirror": 0.0,
-    "tilt": 0.1788,
-    "duty": 0.4901,
-    "level_sd_db": 3.7637,
-    "peak_sd_hz": 2.6572
+    "tilt": 0.1456,
+    "duty": 0.5088,
+    "level_sd_db": 3.974,
+    "peak_sd_hz": 2.6266
    },
    "sd": {
-    "width_hz": 0.1037,
-    "carrier_db": 5.6541,
-    "carrier_sd_db": 2.4433,
-    "mirror": 0.05,
-    "tilt": 0.3078,
-    "duty": 0.2428,
-    "level_sd_db": 2.1281,
-    "peak_sd_hz": 0.7491
+    "width_hz": 0.1113,
+    "carrier_db": 5.44,
+    "carrier_sd_db": 2.3447,
+    "mirror": 0.1606,
+    "tilt": 0.332,
+    "duty": 0.2451,
+    "level_sd_db": 2.0425,
+    "peak_sd_hz": 0.7544
    }
   },
   "USB": {
@@ -84,30 +84,30 @@
    }
   },
   "CW": {
-   "n": 66,
+   "n": 93,
    "mean": {
-    "width_hz": 2.8397,
-    "carrier_db": 2.1911,
-    "carrier_sd_db": 5.2583,
+    "width_hz": 2.836,
+    "carrier_db": 1.8971,
+    "carrier_sd_db": 5.3966,
     "mirror": 0.0,
-    "tilt": -0.0294,
-    "duty": 0.4935,
-    "level_sd_db": 5.0405,
-    "peak_sd_hz": 0.501
+    "tilt": -0.0376,
+    "duty": 0.4863,
+    "level_sd_db": 5.1574,
+    "peak_sd_hz": 0.5316
    },
    "sd": {
-    "width_hz": 0.1494,
-    "carrier_db": 3.1955,
-    "carrier_sd_db": 1.9009,
+    "width_hz": 0.1498,
+    "carrier_db": 2.8721,
+    "carrier_sd_db": 1.7773,
     "mirror": 0.05,
-    "tilt": 0.3556,
-    "duty": 0.2558,
-    "level_sd_db": 1.5933,
-    "peak_sd_hz": 0.9324
+    "tilt": 0.3223,
+    "duty": 0.2451,
+    "level_sd_db": 1.5306,
+    "peak_sd_hz": 0.9615
    }
   }
  },
- "recordings": 56,
- "tracks": 1561,
- "labelled": 389
+ "recordings": 75,
+ "tracks": 2286,
+ "labelled": 587
 }

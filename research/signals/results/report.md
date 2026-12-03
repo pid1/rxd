@@ -1,40 +1,40 @@
 # Signal profiles: results
 
-56 recordings, 1561 tracks, 389 labelled by the band plan.
+75 recordings, 2286 tracks, 587 labelled by the band plan.
 
-Labelled tracks by class: AM 170, LSB 111, USB 42, CW 66
+Labelled tracks by class: AM 297, LSB 155, USB 42, CW 93
 
 ## Leave one recording out
 
-Profiles (shape only, flat prior): **280 of 389 right (72%)**.
+Profiles (shape only, flat prior): **372 of 587 right (63%)**.
 
 | label \ called | AM | LSB | USB | CW | right |
 |---|---|---|---|---|---|
-| AM | 134 | 9 | 14 | 13 | 134 of 170 |
-| LSB | 11 | 52 | 47 | 1 | 52 of 111 |
-| USB | 0 | 11 | 30 | 1 | 30 of 42 |
-| CW | 2 | 0 | 0 | 64 | 64 of 66 |
+| AM | 223 | 4 | 25 | 45 | 223 of 297 |
+| LSB | 19 | 22 | 113 | 1 | 22 of 155 |
+| USB | 0 | 5 | 36 | 1 | 36 of 42 |
+| CW | 2 | 0 | 0 | 91 | 91 of 93 |
 
 
-rxd 0.6.5's rules on the same tracks: **133 of 389 right (34%)**.
+rxd 0.6.5's rules on the same tracks: **186 of 587 right (32%)**.
 
 | label \ called | AM | CW | FM | FT4 | LSB | USB | carrier | right |
 |---|---|---|---|---|---|---|---|---|
-| AM | 31 | 73 | 2 | 0 | 42 | 3 | 19 | 31 of 170 |
-| LSB | 2 | 63 | 0 | 0 | 39 | 0 | 7 | 39 of 111 |
+| AM | 53 | 139 | 2 | 0 | 71 | 4 | 28 | 53 of 297 |
+| LSB | 2 | 89 | 0 | 0 | 53 | 0 | 11 | 53 of 155 |
 | USB | 1 | 25 | 0 | 0 | 0 | 12 | 4 | 12 of 42 |
-| CW | 0 | 51 | 0 | 4 | 0 | 0 | 11 | 51 of 66 |
+| CW | 0 | 68 | 0 | 10 | 2 | 0 | 13 | 68 of 93 |
 
 
 ## The fit (all labelled tracks)
 
 | feature | AM mean ± sd | LSB mean ± sd | USB mean ± sd | CW mean ± sd |
 |---|---|---|---|---|
-| width_hz (transformed) | 3.64 ± 0.26 | 3.48 ± 0.1 | 3.43 ± 0.11 | 2.84 ± 0.15 |
-| carrier_db | 15.7 ± 6.8 | 7.4 ± 5.7 | 6.46 ± 3.6 | 2.19 ± 3.2 |
-| carrier_sd_db | 3.52 ± 1.5 | 5.24 ± 2.4 | 5.46 ± 2.7 | 5.26 ± 1.9 |
-| mirror | 0.283 ± 0.46 | 0 ± 0.05 | 0 ± 0.05 | 0 ± 0.05 |
-| tilt | -0.0651 ± 0.5 | 0.179 ± 0.31 | -0.113 ± 0.28 | -0.0294 ± 0.36 |
-| duty | 0.921 ± 0.18 | 0.49 ± 0.24 | 0.538 ± 0.23 | 0.493 ± 0.26 |
-| level_sd_db | 2.9 ± 1.1 | 3.76 ± 2.1 | 4.02 ± 1.9 | 5.04 ± 1.6 |
-| peak_sd_hz (transformed) | 1.71 ± 1.2 | 2.66 ± 0.75 | 2.67 ± 0.65 | 0.501 ± 0.93 |
+| width_hz (transformed) | 3.56 ± 0.38 | 3.47 ± 0.11 | 3.43 ± 0.11 | 2.84 ± 0.15 |
+| carrier_db | 14 ± 7.6 | 7.29 ± 5.4 | 6.46 ± 3.6 | 1.9 ± 2.9 |
+| carrier_sd_db | 3.71 ± 2 | 5.46 ± 2.3 | 5.46 ± 2.7 | 5.4 ± 1.8 |
+| mirror | 0.31 ± 0.46 | 0 ± 0.16 | 0 ± 0.05 | 0 ± 0.05 |
+| tilt | -0.077 ± 0.47 | 0.146 ± 0.33 | -0.113 ± 0.28 | -0.0376 ± 0.32 |
+| duty | 0.862 ± 0.24 | 0.509 ± 0.25 | 0.538 ± 0.23 | 0.486 ± 0.25 |
+| level_sd_db | 3.17 ± 1.5 | 3.97 ± 2 | 4.02 ± 1.9 | 5.16 ± 1.5 |
+| peak_sd_hz (transformed) | 1.58 ± 1.2 | 2.63 ± 0.75 | 2.67 ± 0.65 | 0.532 ± 0.96 |
