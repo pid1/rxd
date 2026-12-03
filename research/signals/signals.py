@@ -39,8 +39,11 @@ PHONE = [
 # nets are left unlabelled rather than called SSB.
 AM_WINDOWS = [(3880000, 3890000), (7285000, 7295000), (14281000, 14291000)]
 CW = [(3500000, 3600000), (7000000, 7060000), (14000000, 14070000)]
-# International broadcasting (AM, carriers on a 5 kHz raster)
-BROADCAST = [(5900000, 6200000), (7300000, 7450000), (9400000, 9900000), (11600000, 12100000)]
+# Broadcasting (AM): (lo, hi, the raster its carriers sit on). Medium wave in
+# the Americas is on 10 kHz; international shortwave on 5 kHz.
+BROADCAST = [(530000, 1710000, 10000),
+             (5900000, 6200000, 5000), (7300000, 7450000, 5000), (9400000, 9900000, 5000),
+             (11600000, 12100000, 5000)]
 WWV = (5000000, 10000000, 15000000)
 CB_AM = radio.CB_CHANNELS[:35]      # 36-40 are where CB's SSB lives: not labelled
 
@@ -62,9 +65,9 @@ def label(lo, hi, carrier_hz=None):
         return "AM"
     if any(abs(at - f) <= 1500 for f in CB_AM):
         return "AM"
-    for blo, bhi in BROADCAST:
+    for blo, bhi, raster in BROADCAST:
         if blo <= c <= bhi:
-            return "AM" if abs(at - round(at / 5000) * 5000) <= 500 and w >= 2000 else None
+            return "AM" if abs(at - round(at / raster) * raster) <= 500 and w >= 2000 else None
     if any(alo - 3000 <= c <= ahi + 3000 for alo, ahi in AM_WINDOWS):
         return None
     for plo, phi, mode in PHONE:
@@ -96,6 +99,7 @@ class Recording:
         z = np.load(path, allow_pickle=False)
         self.path = path
         self.place = str(z["place"])
+        self.setup = str(z["setup"]) if "setup" in z.files else ""
         self.db = z["db"].astype(np.float32) / 2 + float(z["db0"])
         self.t = z["t"]
         if cut is not None:                      # excluded.txt: keep only what came before
@@ -231,7 +235,7 @@ def samples(paths):
             if f is None:
                 continue
             kinds = [k for k in tr["kinds"] if k]
-            f.update(place=rec.place, file=os.path.basename(path), seconds=len(tr["frames"]),
+            f.update(place=rec.place, setup=rec.setup, file=os.path.basename(path), seconds=len(tr["frames"]),
                      label=label(f["lo_hz"], f["hi_hz"], f["carrier_hz"]),
                      rxd=max(set(kinds), key=kinds.count) if kinds else None,
                      hour_utc=int(rec.t[0] // 3600 % 24))
