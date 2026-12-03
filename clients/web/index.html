@@ -325,6 +325,9 @@ form{display:grid;grid-template-columns:1fr auto;gap:8px}
 .mgrid .btn[aria-pressed=true]{padding:3px 9px}
 .plot{background:var(--paper);border:1px solid var(--rule-soft);display:flex;flex-direction:column}
 canvas{display:block;width:100%;cursor:crosshair;touch-action:manipulation;background:var(--paper)}
+/* fingers: up and down scrolls the page (the browser's); sideways, pinches
+   and taps are the plot's (pointer events) */
+#spec,#wf{touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 canvas[hidden]{display:none}
 #spec{height:240px;border-bottom:1px solid var(--rule-soft)}#wf{height:300px}
 /* audio clean-up: a ruled list of switches */
@@ -343,7 +346,10 @@ canvas[hidden]{display:none}
 .wfsw{display:block;height:10px;border:1px solid var(--rule)}
 .wfctl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto auto;gap:0 16px;align-items:center}
 .snapm{margin:4px 0 0}
-.backt{margin-left:auto;min-height:44px;padding:4px 14px;font-weight:700}
+.backt{min-height:44px;padding:4px 14px;font-weight:700}
+.zoomg{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-left:auto}
+.zb{min-width:44px;min-height:44px;padding:0;font-size:22px;font-weight:700;line-height:1;display:inline-flex;align-items:center;justify-content:center;text-align:center}
+.zv{min-width:4.5em;text-align:center;font-size:15px}
 .snapm:has(#snapT:empty){display:none}
 
 /* ------------------------------------------------ narrower: one column, in a sensible order */
@@ -622,7 +628,12 @@ canvas[hidden]{display:none}
 </section>
 <section class="sec scope" id="scope" data-v="manual" data-live>
   <div class="sech"><h2>Spectrum</h2><span id="tapHint" class="sub">Tap or click to tune</span>
-    <button type="button" class="btn backt" id="backTune" hidden>◀ Back</button></div>
+    <div class="zoomg" id="zoomG" role="group" aria-label="Zoom">
+      <button type="button" class="btn zb" id="zoomOut" aria-label="Zoom out">−</button>
+      <span id="zoomV" class="num zv" title="Width shown"></span>
+      <button type="button" class="btn zb" id="zoomIn" aria-label="Zoom in">+</button>
+      <button type="button" class="btn backt" id="backTune" hidden>◀ Back</button>
+    </div></div>
   <div class="plot">
     <canvas id="spec" aria-label="Spectrum. Click to tune."></canvas>
     <canvas id="wf" aria-label="Waterfall. Click to tune."></canvas>
@@ -1206,6 +1217,7 @@ function settleView() {
   rerenderWaterfall(); viewChanged();
 }
 function renderBack() {
+  renderZoom();
   const b = $("backTune"), on = viewC != null || (st && st.view_hz != null);
   if (b.hidden !== !on) b.hidden = !on;
   if (on) setText(b, "◀ Back to " + ($("hTitle").textContent || "the dial"));
@@ -1362,6 +1374,7 @@ function viewRange(s) {
   return [c - span / 2, c + span / 2];
 }
 function drawSpec(s) {
+  renderZoom();
   const g = spec.getContext("2d"), d = dpr(), W = spec.width, H = spec.height;
   const [vs, ve] = viewRange(s), axis = Math.round(24 * d), ph = H - axis, span = ve - vs;
   const X = hz => (hz - vs) / span * W;
@@ -1473,10 +1486,16 @@ function drawSignals(g, s, X, ph, d) {
     g.fillStyle = col.fg; g.fillText(t, x, top + tick + 2 * d);
   }
 }
-// the signal a tap at f (Hz) lands in, a few pixels' slack either side
-function sigAt(f, span, px) {
-  const pad = span / px * 4;
-  return sigsNow().find(sg => f >= sg.lo - pad && f <= sg.hi + pad) || null;
+// the signal a tap at f (Hz) means: the nearest within `slop` pixels (a few
+// for a mouse, half a fingertip for a finger), the stronger of two about as
+// near
+function sigAt(f, span, px, slop) {
+  const hz = span / px, pad = hz * slop;
+  const near = sigsNow().map(sg => ({sg, d: f < sg.lo ? sg.lo - f : f > sg.hi ? f - sg.hi : 0}))
+    .filter(n => n.d <= pad).sort((a, b) => a.d - b.d);
+  if (!near.length) return null;
+  const tie = near.filter(n => n.d - near[0].d <= hz * 4);
+  return tie.reduce((a, b) => ((b.sg.snr || 0) > (a.sg.snr || 0) ? b : a)).sg;
 }
 function snapTo(n) {
   snapPrev = st ? {freq: st.freq, mode: st.mode, bandwidth: st.bandwidth} : null;
@@ -1491,7 +1510,7 @@ $("snapUndo").onclick = () => {
   tune(snapPrev, 0); snapPrev = null;
   setText($("snapT"), ""); $("snapUndo").hidden = true;
 };
-function renderHl() { $("hlTog").setAttribute("aria-pressed", String(hlOn)); $("tapHint").textContent = (hlOn ? "Tap a highlighted signal to tune it, or anywhere to tune there" : "Tap or click to tune") + ". Scroll to zoom, swipe sideways to browse."; }
+function renderHl() { $("hlTog").setAttribute("aria-pressed", String(hlOn)); $("tapHint").textContent = (hlOn ? "Tap a highlighted signal to tune it, or anywhere to tune there" : "Tap or click to tune") + ". Pinch or scroll to zoom, swipe sideways to browse."; }
 $("hlTog").onclick = () => { hlOn = !hlOn; if (hlOn) forget("highlight"); else store("highlight", "off"); renderHl(); redrawSpec(); };
 renderHl();
 
@@ -1585,17 +1604,22 @@ async function pollSpec() {
 }
 function specAvail(ok) {
   if (wf.hidden === !ok) return;
-  wf.hidden = !ok; $("tapHint").hidden = !ok;
+  wf.hidden = !ok; $("tapHint").hidden = !ok; $("zoomG").hidden = !ok;
   spec.style.cursor = ok ? "" : "default";
   onResize();
 }
 function canvasTune(e) {
+  if (now() - touch.upAt < 700) return;   // a finger's: tapTune had it already
+  tuneAtX(e.currentTarget, e.clientX, 4);
+}
+// tune to what's at clientX on a plot: a signal within `slop` px, or there
+function tuneAtX(el, clientX, slop) {
   if (!last || conn !== "ok") return;
-  const r = e.currentTarget.getBoundingClientRect();
-  const x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+  const r = el.getBoundingClientRect();
+  const x = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
   const [vs, ve] = viewRange(last), span = ve - vs;
   let f = vs + x * span;
-  const sg = sigAt(f, span, r.width);
+  const sg = sigAt(f, span, r.width, slop);
   if (sg) { snapTo(sg); return; }
   setText($("snapT"), ""); $("snapUndo").hidden = true;
   const q = step <= span / 10 ? step : 100;
@@ -1603,6 +1627,131 @@ function canvasTune(e) {
   tuneTo(f);
 }
 for (const c of [spec, wf]) { c.addEventListener("click", canvasTune); c.addEventListener("wheel", onWheel, {passive: false}); }
+
+// Fingers (and pens) on the spectrum and waterfall: the same browsing and
+// zoom as the trackpad, and like it they leave the radio alone till they
+// lift (settleView). One finger sideways browses and, flicked, coasts to a
+// stop; a pinch zooms about the fingers and follows them; a tap (moving less
+// than TAP_SLOP) tunes, to a signal within half a fingertip. Up and down is
+// the browser's (touch-action: pan-y): the page scrolls, and the browser
+// cancels the pointer. The mouse keeps click and wheel.
+const TAP_SLOP = 10, FINGER = 22;
+const touch = {pts: new Map(), mode: null, el: null, x0: 0, y0: 0, c0: 0, span0: 0, d0: 1, f0: 0, hist: [], fling: 0, upAt: -1e9, caught: false};
+function tRect() { return touch.el.getBoundingClientRect(); }
+function tStop() { if (touch.fling) { cancelAnimationFrame(touch.fling); touch.fling = 0; } }
+function tPinchStart() {
+  const [a, b] = [...touch.pts.values()], r = tRect(), [vs, ve] = viewRange(last);
+  touch.mode = "pinch"; touch.span0 = ve - vs; touch.d0 = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+  touch.f0 = vs + Math.max(0, Math.min(1, ((a.x + b.x) / 2 - r.left) / r.width)) * touch.span0;
+  gesture = {axis: "zoom", at: now()}; clearTimeout(settleTimer);
+}
+function tDown(e) {
+  if (e.pointerType === "mouse" || $("ctl").disabled || !last || !st || conn !== "ok") return;
+  tStop();
+  if (touch.pts.size && touch.el !== e.currentTarget) return;   // one plot at a time
+  touch.el = e.currentTarget;
+  touch.pts.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  try { touch.el.setPointerCapture(e.pointerId); } catch (err) {}
+  if (touch.pts.size === 1) {
+    touch.mode = "maybe"; touch.x0 = e.clientX; touch.y0 = e.clientY; touch.hist = [];
+    // landing on a view still coasting (or settling) stops it there; lifting
+    // again then ends the gesture rather than tuning
+    touch.caught = !!gesture;
+    if (gesture) gesture.at = now();
+  } else if (touch.pts.size === 2) tPinchStart();
+}
+function tMove(e) {
+  const p = touch.pts.get(e.pointerId);
+  if (!p) return;
+  p.x = e.clientX; p.y = e.clientY;
+  if (touch.mode === "maybe") {
+    const dx = p.x - touch.x0, dy = p.y - touch.y0;
+    if (Math.hypot(dx, dy) < TAP_SLOP) return;
+    if (Math.abs(dy) > Math.abs(dx)) { touch.mode = "scroll"; return; }   // the page's
+    const [vs, ve] = viewRange(last);
+    touch.mode = "pan"; touch.span0 = ve - vs; touch.c0 = (vs + ve) / 2;
+    gesture = {axis: "pan", at: now()}; clearTimeout(settleTimer);
+  }
+  if (touch.mode === "pan") {
+    const t = now();
+    touch.hist.push([t, p.x]);
+    while (touch.hist.length > 2 && t - touch.hist[0][0] > 100) touch.hist.shift();
+    viewC = clampBrowse(touch.c0 - (p.x - touch.x0) / tRect().width * touch.span0, touch.span0);
+    gesture.at = t; viewChanged();
+  } else if (touch.mode === "pinch" && touch.pts.size >= 2) {
+    const [a, b] = [...touch.pts.values()], r = tRect(), full = last.stop_hz - last.start_hz;
+    const xm = Math.max(0, Math.min(1, ((a.x + b.x) / 2 - r.left) / r.width));
+    const span = Math.max(ZOOM_MIN, Math.min(full, touch.span0 * touch.d0 / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y))));
+    zoomSpan = span >= full ? null : span;
+    viewC = clampBrowse(touch.f0 - xm * span + span / 2, span);   // what was between the fingers stays there
+    gesture.at = now(); viewChanged();
+  }
+}
+// a flick: carry on at the finger's speed, slowing by e every 325 ms
+function tCoast(v) {
+  const span = touch.span0, w = tRect().width;
+  let c = viewC, at = now();
+  const step = () => {
+    const t = now(), dt = Math.min(50, t - at);
+    at = t; c -= v * dt / w * span; v *= Math.exp(-dt / 325);
+    viewC = clampBrowse(c, span);
+    if (viewC !== c) v = 0;   // came up against how far rxd can reach
+    if (gesture) gesture.at = t;
+    viewChanged();
+    if (Math.abs(v) < 0.02 || !gesture) { touch.fling = 0; settleView(); return; }
+    touch.fling = requestAnimationFrame(step);
+  };
+  touch.fling = requestAnimationFrame(step);
+}
+function tUp(e) {
+  if (!touch.pts.has(e.pointerId)) return;
+  touch.pts.delete(e.pointerId);
+  touch.upAt = now();
+  const m = touch.mode, left = touch.pts.size;
+  if (m === "pinch" && left) { touch.mode = "done"; return; }   // the other finger lifts next
+  if (left) return;
+  touch.mode = null;
+  if (m === "maybe" && e.type === "pointerup" && !touch.caught) { tuneAtX(touch.el, e.clientX, FINGER); return; }
+  if (m === "pan" && e.type === "pointerup") {
+    const h = touch.hist, t = now();
+    if (h.length >= 2 && t - h[h.length - 1][0] < 60) {
+      const v = (h[h.length - 1][1] - h[0][1]) / Math.max(1, h[h.length - 1][0] - h[0][0]);   // px/ms
+      if (Math.abs(v) > 0.3) { tCoast(v); return; }
+    }
+  }
+  if (m === "pan" || m === "pinch" || m === "done" || touch.caught) settleView();
+}
+for (const c of [spec, wf]) {
+  c.addEventListener("pointerdown", tDown);
+  c.addEventListener("pointermove", tMove);
+  c.addEventListener("pointerup", tUp);
+  c.addEventListener("pointercancel", tUp);
+  // Safari before touch-action: hold the page still while the plot has the fingers
+  c.addEventListener("touchmove", e => { if (touch.mode === "pan" || touch.mode === "pinch" || touch.mode === "done") e.preventDefault(); }, {passive: false});
+}
+
+// Zoom buttons, for one hand or none of the gestures: halve or double what's
+// shown, about the dial when it's in view
+function zoomBy(k) {
+  if (!last || !st || $("ctl").disabled) return;
+  tStop();
+  const full = last.stop_hz - last.start_hz, [vs, ve] = viewRange(last), dial = dialNow();
+  const span = Math.max(ZOOM_MIN, Math.min(full, (ve - vs) * k));
+  const about = dial >= vs && dial <= ve ? dial : (vs + ve) / 2, x = (about - vs) / (ve - vs);
+  zoomSpan = span >= full ? null : span;
+  viewC = clampBrowse(about - x * span + span / 2, span);
+  gesture = {axis: "zoom", at: now()};
+  settleView();
+}
+$("zoomIn").onclick = () => zoomBy(0.5);
+$("zoomOut").onclick = () => zoomBy(2);
+function renderZoom() {
+  if (!last) return;
+  const full = last.stop_hz - last.start_hz, [vs, ve] = viewRange(last), span = ve - vs;
+  setText($("zoomV"), Math.round(span / 1000) + " kHz");
+  $("zoomIn").disabled = span <= ZOOM_MIN + 1;
+  $("zoomOut").disabled = span >= full - 1;
+}
 $("freq").addEventListener("wheel", onWheel, {passive: false});
 
 // ---------------------------------------------------------------- appearance
