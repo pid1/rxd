@@ -1,0 +1,6 @@
+# Recordings, or the part of one from a time on, left out of the analysis.
+# file                                   from (s)  why
+20261202T224708Z-75m-phone-lo.npz        115       the rig was adjusted at 22:49 UTC: the floor rose 17-20 dB across the band
+20261202T225011Z-75m-phone-hi.npz        0         recorded while the rig was being adjusted (floor 17 dB high)
+20261202T225315Z-49m-broadcast.npz       0         recorded while the rig was being adjusted
+20261202T225618Z-40m-cw.npz              0         recorded while the rig was being adjusted

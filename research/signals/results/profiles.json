@@ -1,0 +1,113 @@
+{
+ "features": [
+  "width_hz",
+  "carrier_db",
+  "carrier_sd_db",
+  "mirror",
+  "tilt",
+  "duty",
+  "level_sd_db",
+  "peak_sd_hz"
+ ],
+ "transform": {
+  "width_hz": "log10(max(x, 100))",
+  "peak_sd_hz": "log10(1 + x)"
+ },
+ "classes": {
+  "AM": {
+   "n": 102,
+   "mean": {
+    "width_hz": 3.6247,
+    "carrier_db": 15.7554,
+    "carrier_sd_db": 3.2957,
+    "mirror": 0.3546,
+    "tilt": -0.0204,
+    "duty": 0.9427,
+    "level_sd_db": 2.7499,
+    "peak_sd_hz": 1.6818
+   },
+   "sd": {
+    "width_hz": 0.2882,
+    "carrier_db": 6.3425,
+    "carrier_sd_db": 1.4514,
+    "mirror": 0.4561,
+    "tilt": 0.4963,
+    "duty": 0.1536,
+    "level_sd_db": 1.0609,
+    "peak_sd_hz": 1.1881
+   }
+  },
+  "LSB": {
+   "n": 59,
+   "mean": {
+    "width_hz": 3.4447,
+    "carrier_db": 7.5645,
+    "carrier_sd_db": 6.0716,
+    "mirror": 0.0,
+    "tilt": 0.152,
+    "duty": 0.4876,
+    "level_sd_db": 4.602,
+    "peak_sd_hz": 2.4754
+   },
+   "sd": {
+    "width_hz": 0.1041,
+    "carrier_db": 5.4468,
+    "carrier_sd_db": 2.5985,
+    "mirror": 0.05,
+    "tilt": 0.314,
+    "duty": 0.2588,
+    "level_sd_db": 2.3465,
+    "peak_sd_hz": 0.8183
+   }
+  },
+  "USB": {
+   "n": 36,
+   "mean": {
+    "width_hz": 3.4339,
+    "carrier_db": 6.8101,
+    "carrier_sd_db": 5.4016,
+    "mirror": 0.0,
+    "tilt": -0.129,
+    "duty": 0.5411,
+    "level_sd_db": 3.9397,
+    "peak_sd_hz": 2.7969
+   },
+   "sd": {
+    "width_hz": 0.108,
+    "carrier_db": 3.5408,
+    "carrier_sd_db": 2.858,
+    "mirror": 0.05,
+    "tilt": 0.2811,
+    "duty": 0.2388,
+    "level_sd_db": 1.9105,
+    "peak_sd_hz": 0.2766
+   }
+  },
+  "CW": {
+   "n": 28,
+   "mean": {
+    "width_hz": 2.8645,
+    "carrier_db": 3.0732,
+    "carrier_sd_db": 5.3496,
+    "mirror": 0.0,
+    "tilt": -0.014,
+    "duty": 0.5202,
+    "level_sd_db": 5.0213,
+    "peak_sd_hz": 0.7098
+   },
+   "sd": {
+    "width_hz": 0.1442,
+    "carrier_db": 3.5551,
+    "carrier_sd_db": 2.2196,
+    "mirror": 0.05,
+    "tilt": 0.4332,
+    "duty": 0.2464,
+    "level_sd_db": 1.8341,
+    "peak_sd_hz": 1.0477
+   }
+  }
+ },
+ "recordings": 40,
+ "tracks": 960,
+ "labelled": 225
+}
