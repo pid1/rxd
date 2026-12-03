@@ -191,6 +191,24 @@ class Script(unittest.TestCase):
         # a stall is time without a new block, not a count of replies
         self.assertIn('now() - blocksAt > 1500) setText($("sRx"), "▲ No samples"', html)
 
+    def test_fingers_browse_zoom_and_tap_without_retuning_on_the_way(self):
+        html = page()
+        # the page keeps vertical scrolling; sideways and pinches are the plot's
+        self.assertIn("#spec,#wf{touch-action:pan-y", html)
+        for ev in ("pointerdown", "pointermove", "pointerup", "pointercancel"):
+            self.assertIn('c.addEventListener("%s", t' % ev, html)
+        for fn in ("tDown", "tMove", "tCoast", "tPinchStart"):
+            body = re.search(r"^function %s\(.*?^}" % fn, html, re.M | re.S)
+            self.assertIsNotNone(body, fn)
+            self.assertNotIn("tune(", body.group(0), fn)
+        # a tap tunes with a fingertip's slop; the click that follows it doesn't tune twice
+        self.assertIn("tuneAtX(touch.el, e.clientX, FINGER)", html)
+        self.assertIn("if (now() - touch.upAt < 700) return;", html)
+        # the zoom buttons are labelled for screen readers and big enough to hit
+        self.assertIn('id="zoomOut" aria-label="Zoom out"', html)
+        self.assertIn('id="zoomIn" aria-label="Zoom in"', html)
+        self.assertIn(".zb{min-width:44px;min-height:44px", html)
+
 
 if __name__ == "__main__":
     unittest.main()
