@@ -28,6 +28,8 @@ class Labels(unittest.TestCase):
         self.assertIsNone(L(7074500, 7076000))                    # FT8: a mode of its own
         self.assertIsNone(L(7288000, 7292000))                    # 40 m's AM window
         self.assertIsNone(L(27395000, 27397800, 27395000))        # CB 38: SSB lives there
+        self.assertEqual(L(1006000, 1014000, 1010000), "AM")      # medium wave, on its 10 kHz raster
+        self.assertIsNone(L(1001000, 1009000, 1005000))           # medium wave, between channels
         self.assertIsNone(L(7200000, 7212000))                    # too wide for SSB
 
 
@@ -84,6 +86,20 @@ class PowerCuts(unittest.TestCase):
             open(os.path.join(d, name), "w").close()
         places = [p for p, _, _ in collect.SWEEP]
         self.assertEqual(collect.next_place(d), places.index("wwv-10") + 1)
+        # the medium-wave sweep keeps its own place in the same folder
+        self.assertEqual(collect.next_place(d, collect.MW), 0)
+        open(os.path.join(d, "20261202T225900Z-mw-770.npz"), "w").close()
+        self.assertEqual(collect.next_place(d, collect.MW), 2)
+        self.assertEqual(collect.next_place(d), places.index("wwv-10") + 1)
+
+    def test_the_setup_note_is_reread_each_time(self):
+        import collect
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "setup.txt")
+        self.assertEqual(collect.read_setup(p), "")
+        with open(p, "w") as fh:
+            fh.write("# what is in line\nbroadcast-band filter: out\nantenna: end-fed\n")
+        self.assertEqual(collect.read_setup(p), "broadcast-band filter: out antenna: end-fed")
 
     def test_a_damaged_recording_is_skipped_not_fatal(self):
         good = Features().recording(lambda row, i, b: None)

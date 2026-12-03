@@ -12,6 +12,7 @@ Takes the radio: it retunes rxd, so nobody should be listening. Every place in
 SWEEP is below 30 MHz, so the Ham It Up stays on UPCONVERT.
 
     python3 collect.py --out DIR [--rxd http://127.0.0.1:8073] [--hours 2] [--dwell 240]
+                      [--sweep hf|mw] [--setup FILE]
 
 Writes DIR/YYYYmmddTHHMMSSZ-<place>.npz per dwell:
     db       uint8 [frames, bins]   power in dB, 0.5 dB steps from db0
@@ -21,6 +22,7 @@ Writes DIR/YYYYmmddTHHMMSSZ-<place>.npz per dwell:
     signals  str (JSON)             [[frame index, rxd's signals], ...], one a second
     place, mode                     the SWEEP entry
     clock_synced                    whether rxd's clock was synced (absent in early files)
+    setup                           the --setup file's text: filters, antenna (absent in early files)
 Safe to cut the power at any time: files are written whole or not at all, and
 a restart carries on the sweep where it stopped.
 Numpy only: runs on the uConsole beside rxd.
@@ -62,6 +64,18 @@ SWEEP = [
     ("10m-phone", 28400000, "USB"),
     ("wwv-5", 5000000, "AM"),
 ]
+# Medium wave (the AM broadcast band, 530-1700 kHz): five 240 kHz views end
+# to end. A separate sweep (--sweep mw) since a station may filter it out
+# (a broadcast-band reject filter in front of the upconverter); --setup says
+# whether it was.
+MW = [
+    ("mw-540", 650000, "AM"),
+    ("mw-770", 890000, "AM"),
+    ("mw-1010", 1130000, "AM"),
+    ("mw-1250", 1370000, "AM"),
+    ("mw-1490", 1610000, "AM"),
+]
+SWEEPS = {"hf": SWEEP, "mw": MW}
 DB0 = -140.0      # dB of code 0; 0.5 dB steps reach -12.5
 
 
@@ -74,7 +88,19 @@ def api(base, path, body=None):
         return json.loads(r.read())
 
 
-def dwell(base, place, centre, mode, seconds, out):
+def read_setup(path):
+    """The station's setup as written in the --setup file (filters, antenna),
+    read afresh at every dwell so it can be changed without a restart."""
+    if not path:
+        return ""
+    try:
+        with open(path) as fh:
+            return " ".join(l.strip() for l in fh if l.strip() and not l.startswith("#"))
+    except OSError:
+        return ""
+
+
+def dwell(base, place, centre, mode, seconds, out, setup=""):
     dial = centre - 60000
     api(base, "/tune", {"freq": dial, "mode": mode, "view": centre})
     time.sleep(3)                      # the retune, and the finder starting over
@@ -114,7 +140,7 @@ def dwell(base, place, centre, mode, seconds, out):
         np.savez_compressed(fh, db=np.stack(rows), db0=DB0, t=np.array(ts),
                             start_hz=band[0], stop_hz=band[1], dial_hz=band[2],
                             signals=json.dumps(sigs), place=place, mode=mode,
-                            clock_synced=clock_synced(base))
+                            clock_synced=clock_synced(base), setup=setup)
         fh.flush()
         os.fsync(fh.fileno())
     os.replace(tmp, path)
@@ -142,11 +168,11 @@ def wait_for_clock(base, most=300):
         time.sleep(5)
 
 
-def next_place(out):
+def next_place(out, sweep=SWEEP):
     """Carry on the sweep after the newest recording, so restarts (power cuts
-    included) don't keep sampling the first places in SWEEP."""
+    included) don't keep sampling the first places in it."""
     names = sorted(f for f in os.listdir(out) if f.endswith(".npz"))
-    places = [p for p, _, _ in SWEEP]
+    places = [p for p, _, _ in sweep]
     for f in reversed(names):
         place = f[len("YYYYmmddTHHMMSSZ-"):-len(".npz")]
         if place in places:
@@ -160,6 +186,9 @@ def main():
     ap.add_argument("--rxd", default="http://127.0.0.1:8073")
     ap.add_argument("--hours", type=float, default=2.0, help="0: until stopped")
     ap.add_argument("--dwell", type=float, default=240.0, help="seconds at each place")
+    ap.add_argument("--sweep", choices=sorted(SWEEPS), default="hf", help="hf: SWEEP; mw: medium wave")
+    ap.add_argument("--setup", help="a file describing the station's setup (filters, antenna), "
+                                    "kept with every recording; reread at each dwell")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     for f in os.listdir(a.out):          # half-written by a power cut
@@ -167,12 +196,14 @@ def main():
             os.remove(os.path.join(a.out, f))
     wait_for_clock(a.rxd)
     stop = time.time() + a.hours * 3600 if a.hours else float("inf")
-    i = next_place(a.out)
+    sweep = SWEEPS[a.sweep]
+    i = next_place(a.out, sweep)
     while time.time() < stop:
-        place, centre, mode = SWEEP[i % len(SWEEP)]
+        place, centre, mode = sweep[i % len(sweep)]
         i += 1
         try:
-            got = dwell(a.rxd, place, centre, mode, min(a.dwell, max(10, stop - time.time())), a.out)
+            got = dwell(a.rxd, place, centre, mode, min(a.dwell, max(10, stop - time.time())), a.out,
+                        read_setup(a.setup))
         except Exception as e:
             print("%s: %s" % (place, e), file=sys.stderr)
             time.sleep(10)

@@ -31,6 +31,11 @@ At each place it keeps two things:
   (512 bins, about 470 Hz each), stored at 0.5 dB resolution.
 - **rxd's signal reports:** what its finder reported, once a second.
 
+A second sweep (`--sweep mw`) covers medium wave in five views. It is kept
+apart because a station may filter medium wave out. `--setup FILE` stores a
+short description of the station (filters in line, antenna) in every
+recording, so runs with and without a filter can be told apart.
+
 The power can go at any time: a file is written whole or not at all, and a
 restart carries on the sweep. The recordings stay out of git, at about
 10 MB an hour.
@@ -44,7 +49,8 @@ its frequency alone, using the US band plan and practice (`signals.label()`):
 |---|---|
 | WWV, ±1 kHz of 5, 10, 15 MHz | AM |
 | CB channels 1–35, ±1.5 kHz | AM (36–40 are where CB SSB lives: unlabelled) |
-| Broadcast bands, carrier on the 5 kHz raster, ≥ 2 kHz wide | AM |
+| Medium wave (530–1700 kHz), carrier on the 10 kHz raster, ≥ 2 kHz wide | AM |
+| Shortwave broadcast bands, carrier on the 5 kHz raster, ≥ 2 kHz wide | AM |
 | Phone segments, 1.5–4.5 kHz wide | LSB on 75/40 m, USB on 20 m and up |
 | AM calling frequencies in the phone segments (3.885, 7.290, 14.286 MHz, ±3 kHz margin) | none: AM is legal there |
 | CW segments, under 1 kHz wide | CW |

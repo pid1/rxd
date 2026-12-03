@@ -107,7 +107,7 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     paths = sorted(glob.glob(os.path.join(a.recordings, "*.npz")))
     rows = signals.samples(paths)
-    keys = ["file", "place", "hour_utc", "seconds", "lo_hz", "hi_hz", "carrier_hz", "label", "rxd"] + list(USE)
+    keys = ["file", "place", "setup", "hour_utc", "seconds", "lo_hz", "hi_hz", "carrier_hz", "label", "rxd"] + list(USE)
     with atomic(os.path.join(a.out, "samples.csv"), newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=keys, extrasaction="ignore")
         w.writeheader()
