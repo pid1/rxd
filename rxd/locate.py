@@ -18,14 +18,16 @@ or how rough the terrain is: each is averaged over, not guessed. Roughness
 left unknown (Student's t, not a fixed spread) is what keeps the area honest
 in clutter.
 
-Places near each other fade together, so they aren't separate evidence: one
-place per cell of ground counts, and only one in DIV of those. Standing still
-or walking the same street again therefore adds nothing.
+Places near each other fade together, so they aren't separate evidence. How
+alike two of them are falls off with the distance between them (exponentially,
+as measured shadowing does) over a length that is averaged over too: a street
+of houses, or a range of hills. Readings are averaged per cell of ground, so
+standing still or walking the same street again adds nothing.
 
 Candidates cover everything from beside the track to REACH away, on grids
 that coarsen with distance, so the target is never forced inside a map too
 small for it. Beforehand, each doubling of distance is taken as a little less
-likely than the last (seven tenths), so 100 km away is never ruled out.
+likely than the last (six tenths), so 100 km away is never ruled out.
 Then one finer grid covers just the part that matters.
 """
 import json
@@ -39,11 +41,14 @@ for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
 import numpy as np  # noqa: E402
 
 EXPONENTS = np.arange(2.0, 4.01, 0.25)
-DIV = 10.0              # ground cells per independent reading: see docs/reference.md#find
-SPREAD, NU = 6.0, 4.0   # the terrain's prior spread, dB, and how little it's trusted
+ALIKE = (100.0, 300.0, 1000.0, 3000.0)  # metres over which terrain might change the strength
+OWN = 0.1               # the share of its variance that is each place's own
+TRUST = 0.75            # how far the model is believed: see docs/reference.md#find
+SPREAD, NU = 8.0, 4.0   # the terrain's prior spread, dB, and how little it's trusted
+MAX_PLACES = 300        # the work grows with their square
 REACH = 100e3           # metres: as far as a target is looked for
 GROUND = (20.0, 200.0)  # metres: the ground cell's limits
-FAR = 1.25              # the prior's density falls as distance to the power 2 * FAR
+FAR = 1.35              # the prior's density falls as distance to the power 2 * FAR
 NEAR = 500.0            # metres about the track where it's flat
 CELL_MIN = 15.0         # metres: the finest candidate cell
 WIDE, FINE = 48, 72     # candidate cells across each coarse grid, and the fine one
@@ -74,51 +79,77 @@ def ground_cell(xy):
 
 def places(points):
     """Rows of (x, y, db, clipped) -> one row per ground cell, averaged.
-    Clipped readings (a lower bound) are kept apart from real ones."""
+    Clipped readings (a lower bound) are kept apart from real ones. A search
+    that has covered a lot of ground gets larger cells, for MAX_PLACES."""
     p = np.asarray(points, float).reshape(-1, 4)
     if not len(p):
         return p
     size = ground_cell(p[:, :2])
-    key = np.column_stack([np.floor(p[:, :2] / size), p[:, 3] > 0.5]).astype(np.int64)
-    _, idx = np.unique(key, axis=0, return_inverse=True)
-    idx = idx.ravel()
-    n = np.bincount(idx)
-    return np.column_stack([np.bincount(idx, p[:, k]) / n for k in range(4)])
+    while True:
+        key = np.column_stack([np.floor(p[:, :2] / size), p[:, 3] > 0.5]).astype(np.int64)
+        _, idx = np.unique(key, axis=0, return_inverse=True)
+        idx = idx.ravel()
+        n = np.bincount(idx)
+        if len(n) <= MAX_PLACES:
+            return np.column_stack([np.bincount(idx, p[:, k]) / n for k in range(4)])
+        size *= 1.2
 
 
 # ------------------------------------------------------------------ scoring
 
-def score(gx, gy, cell, b):
+def terrains(b):
+    """For each length in ALIKE, what turns the strengths at places b into
+    independent ones, less their mean (the unknown power): [(matrix, the log
+    of its scale, the mean's weights)]."""
+    apart = np.hypot(b[:, None, 0] - b[None, :, 0], b[:, None, 1] - b[None, :, 1])
+    out = []
+    for length in ALIKE:
+        c = np.linalg.cholesky((1 - OWN) * np.exp(-apart / length) + OWN * np.eye(len(b)))
+        w = np.linalg.inv(c)
+        one = w.sum(axis=1)
+        size = float(one @ one)
+        mean = one @ w / size
+        out.append(((w - np.outer(one, mean)).astype(np.float32),
+                    -float(np.log(np.diag(c)).sum()) - 0.5 * math.log(size),
+                    mean.astype(np.float32)))
+    return out
+
+
+def score(gx, gy, cell, b, ways=None):
     """Log likelihood of a transmitter at each candidate (gx, gy), whose cells
-    are cell metres across, given places b."""
+    are cell metres across, given places b. ways is terrains() of the places
+    that aren't clipped, when it's already worked out."""
     out = np.empty(len(gx))
     # 5 m up, and no nearer than a candidate cell is sharp or than a place, a
     # whole ground cell averaged, can come to it
     soft = np.float32(25 + cell * cell / 12 + ground_cell(b[:, :2]) ** 2 / 20)
     hard = b[:, 3] > 0.5
+    ways = ways or terrains(b[~hard])
     step = max(1, 400000 // len(b))
     r = b[~hard, 2].astype(np.float32)
-    rm = float(r.mean())
-    rc = r - rm
+    r0 = r.mean()
+    r = r - r0
+    n = EXPONENTS[:, None]
     for i in range(0, len(gx), step):
         dx = gx[i:i + step, None].astype(np.float32) - b[None, :, 0].astype(np.float32)
         dy = gy[i:i + step, None].astype(np.float32) - b[None, :, 1].astype(np.float32)
         fall = 5 * np.log10(dx * dx + dy * dy + soft)
         f = fall[:, ~hard]
-        fm = f.mean(axis=1)
-        f = f - fm[:, None]
-        # strength = power - n * fall: squared error, any n, without another pass
-        ff, fr, rr = (f * f).sum(axis=1), f @ rc, float(rc @ rc)
-        n = EXPONENTS[:, None]
-        sq = np.maximum(rr + 2 * n * fr + n * n * ff, 0)
-        if hard.any():
-            for k, e in enumerate(EXPONENTS):
-                want = rm + e * (fm[:, None] - fall[:, hard])
-                short = np.maximum(b[hard, 2] - want, 0)     # only being weaker is wrong
-                sq[k] += (short * short).sum(axis=1)
-        ne = max(1.0, len(b) / DIV)
-        ll = -(ne + NU) / 2 * np.log(NU * SPREAD ** 2 + ne * sq / len(b))
-        out[i:i + step] = np.logaddexp.reduce(ll, axis=0)
+        f0 = f.mean(axis=1)[:, None]
+        f = f - f0
+        ll = []
+        for way, scale, mean in ways:
+            # strength = power - n * fall: squared error, any n, without another pass
+            fw, rw = f @ way.T, way @ r
+            sq = np.maximum(float(rw @ rw) + 2 * n * (fw @ rw) + n * n * (fw * fw).sum(axis=1), 0)
+            if hard.any():
+                for k, e in enumerate(EXPONENTS):
+                    power = r0 + r @ mean + e * (f0 + (f @ mean)[:, None])
+                    short = np.maximum(b[hard, 2] - power + e * fall[:, hard], 0)
+                    sq[k] += (short * short).mean(axis=1)    # only being weaker is wrong
+            fit = np.log(NU * SPREAD ** 2 + sq)
+            ll.append(TRUST * (scale - (len(r) - 1) / 2 * fit) - NU / 2 * fit)
+        out[i:i + step] = np.logaddexp.reduce(np.concatenate(ll), axis=0)
     return out
 
 
@@ -170,12 +201,13 @@ def posterior(b):
     mid, extent = (lo + hi) / 2, float((hi - lo).max())
     near, ground = extent / 2 + NEAR, ground_cell(b[:, :2])
     half, grids, inner = extent / 2 + 400.0, [], 0.0
+    ways = terrains(b[b[:, 3] < 0.5])
     while True:
         gx, gy, cell = square(mid, min(half, REACH), WIDE)
         keep = np.maximum(abs(gx - mid[0]), abs(gy - mid[1])) >= inner
         gx, gy = gx[keep], gy[keep]
         grids.append((gx, gy, np.full(len(gx), cell),
-                      score(gx, gy, cell, b) + prior(gx, gy, mid, near)))
+                      score(gx, gy, cell, b, ways) + prior(gx, gy, mid, near)))
         if half >= REACH:
             break
         inner, half = half, half * 2
@@ -190,7 +222,7 @@ def posterior(b):
             continue
         gx, gy, cell = square((x0 + w / 2, y0 + w / 2), w / 2, n)
         out = (x < x0) | (x > x0 + w) | (y < y0) | (y > y0 + w)
-        new = blur(score(gx, gy, cell, b) + prior(gx, gy, mid, near), n, cell, ground)
+        new = blur(score(gx, gy, cell, b, ways) + prior(gx, gy, mid, near), n, cell, ground)
         x, y = np.concatenate([x[out], gx]), np.concatenate([y[out], gy])
         size = np.concatenate([size[out], np.full(len(gx), cell)])
         lp = np.concatenate([lp[out], new])
@@ -239,6 +271,7 @@ def rings(z, at):
     # No steeper outside than in, so that one likely cell alone has a ring
     # about its own size.
     z = z - at
+    z = np.where(z >= 0, np.maximum(z, 1e-6), z)    # cells all alike: around them, not through them
     low = -min(6.0, max(float(z.max()), 1e-6))
     z = np.pad(np.maximum(z, low), 1, constant_values=low)
     inside = z >= 0
