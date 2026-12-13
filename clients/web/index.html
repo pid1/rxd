@@ -352,6 +352,66 @@ canvas[hidden]{display:none}
 .zv{min-width:4.5em;text-align:center;font-size:15px}
 .snapm:has(#snapT:empty){display:none}
 
+/* ------------------------------------------------ Find: the map fills the screen, the header slims down */
+#find,#fPill,#fStop{display:none}
+body[data-view=find]{height:100vh;height:100dvh;display:flex;flex-direction:column}
+body[data-view=find] .top{max-width:none;width:100%;margin:0;padding:0 32px;min-height:68px;flex:none;border-bottom-color:var(--ink)}
+body[data-view=find] #fPill{display:block}
+body[data-view=find] #fStop{display:block;min-height:46px}
+body[data-view=find] #conn,body[data-view=find] #head,body[data-view=find] .cols,body[data-view=find] #down{display:none}
+body[data-view=find] .wrap{max-width:none;width:100%;padding:0;margin:0;flex:1 0 auto;display:flex;flex-direction:column}
+body[data-view=find] .wrap>.kp,body[data-view=find] .wrap>.banner,body[data-view=find] .wrap>.msg{margin:12px 32px}
+#find{flex:1 0 440px;display:grid;grid-template:"map big" auto "map rest" minmax(0,1fr) / minmax(0,1fr) clamp(270px,28vw,370px);min-width:0}
+#fBig{grid-area:big;padding:24px 24px 0;border-left:1px solid var(--ink);min-width:0}
+#fRest{grid-area:rest;padding:20px 24px;border-left:1px solid var(--ink);min-width:0;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:14px}
+#fDist{font:700 56px/1.05 var(--f-head);letter-spacing:-.04em;overflow-wrap:anywhere}
+#fDist.words{font-size:40px;letter-spacing:-.035em}
+#fDir{font-size:24px;line-height:1.25;margin-top:6px;overflow-wrap:anywhere}
+#fRest .row{padding:11px 0;flex-wrap:nowrap}
+#fRest dt{font:400 17px/1.3 var(--f-text);letter-spacing:0;text-transform:none;color:var(--ink)}
+#fRest dd{font-family:var(--f-mono);text-align:right}
+#fRest .btn small{margin-top:3px}
+#find.old #fBig,#find.old #fRows{opacity:.65}
+.narrow{display:none}
+#fMap{grid-area:map;position:relative;min-width:0;min-height:0;overflow:hidden;background:var(--paper)}
+#fCan{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#fCan:focus-visible{outline-offset:-4px}
+.fchips{position:absolute;top:14px;left:14px;display:flex;background:var(--stone);border:1px solid var(--ink);border-radius:2px;max-width:calc(100% - 28px)}
+.fchips button{font:600 14.5px/1.1 var(--f-head);min-height:46px;padding:4px 12px;background:none;border:0;border-radius:0;cursor:pointer;touch-action:manipulation;min-width:0}
+.fchips button+button{border-left:1px solid var(--rule)}
+.fchips button[aria-pressed=true]{background:var(--ink);color:var(--on-ink)}
+.fchips button:disabled{color:var(--slate);cursor:default}
+.fchips small{display:block;font:400 12px/1.2 var(--f-text);margin-top:2px}
+#fNorth{position:absolute;top:14px;right:14px;width:46px;height:46px;pointer-events:none}
+#fNorth circle{fill:var(--stone);stroke:var(--ink)}
+#fNorth path,#fNorth text{fill:var(--ink);font:700 14px var(--f-head)}
+#fZoom{position:absolute;top:72px;right:14px;display:grid;gap:6px}
+#fZoom .btn,#fFollow{background:var(--stone);border-color:var(--ink)}
+#fLow{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:flex-end;max-height:62%;pointer-events:none}
+#fLow>*{pointer-events:auto}
+#fFollow{margin:0 14px 10px}
+#fAttr{font-size:13px;line-height:1.4;padding:1px 6px;background:var(--stone);color:var(--ink)}
+#fNotes{align-self:stretch;overflow-y:auto}
+.fnote{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;padding:9px 14px;background:var(--stone);border-top:1px solid var(--ink);border-left:4px solid var(--amber);font-weight:700;font-size:16px;line-height:1.3}
+.fnote>span{flex:1 1 220px;overflow-wrap:anywhere}
+.fnote .btn{min-height:44px}
+@media (min-width:700px){body[data-view=find] .wrap{flex:1 1 0;min-height:0}#find{flex:1 1 0;min-height:340px}}
+/* Preload maps */
+#fPre{display:flex;flex-direction:column;gap:14px}
+#fPre .lc{margin-bottom:8px}
+#fPre .row{flex-wrap:wrap}
+.fstep{display:grid;grid-template-columns:56px 1fr 56px;gap:8px;align-items:center;text-align:center}
+.fstep .btn{text-align:center;font-size:22px}
+.fstep b{font:700 18px var(--f-mono)}
+#fPreL{display:grid;gap:8px}
+#fPreL .btn,#fAreas .btn{min-height:48px}
+#fAreas .row{display:flex;align-items:center;gap:8px 14px}
+#fAreas .row>span{flex:1 1 150px;min-width:0;overflow-wrap:anywhere}
+.fbar{height:10px;background:var(--rule-soft);border:1px solid var(--rule);margin:8px 0}
+.fbar i{display:block;height:100%;width:0;background:var(--verdigris)}
+#fSave{display:flex;flex-wrap:wrap;gap:0 18px;align-items:center}
+#fSave a{font:600 15px var(--f-head);min-height:44px;display:inline-flex;align-items:center;text-underline-offset:3px}
+
 /* ------------------------------------------------ narrower: one column, in a sensible order */
 @media (max-width:1099px){
   .top,.wrap{padding-left:24px;padding-right:24px}
@@ -366,9 +426,9 @@ canvas[hidden]{display:none}
   .top{padding:6px 16px;gap:12px;min-height:56px}
   .brand{font-size:22px}
   #setBtn{display:none}
-  #views{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;
+  #views{position:fixed;left:0;right:0;bottom:0;z-index:30;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:0;
     background:var(--stone);border-top:1px solid var(--ink);padding-bottom:env(safe-area-inset-bottom)}
-  .tab{min-height:64px;font-size:15px;border-bottom:0;padding:0 8px 0 16px}
+  .tab{min-height:64px;font-size:14.5px;border-bottom:0;padding:0 2px;text-align:center}
   .tab[aria-current=page]{box-shadow:inset 0 3px 0 var(--verdigris)}
   .tset{display:block}
   .wrap{padding:0 16px 104px}
@@ -399,6 +459,26 @@ canvas[hidden]{display:none}
   #hlTog{grid-column:1 / -1}
   .cgrid{grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
   .plist{grid-template-columns:1fr}
+  /* Find: distance and direction, the map, then the area and signal, above the tab bar */
+  body[data-view=find] .top{padding:0 16px;min-height:54px}
+  body[data-view=find] #fStop{min-height:44px}
+  body[data-view=find] .wrap{padding-bottom:calc(65px + env(safe-area-inset-bottom))}
+  body[data-view=find] .wrap>.kp,body[data-view=find] .wrap>.banner,body[data-view=find] .wrap>.msg{margin:12px 16px}
+  #find{grid-template:"big" auto "map" minmax(200px,1fr) "rest" auto / minmax(0,1fr)}
+  #fBig{padding:10px 16px 12px;border:0}
+  #fDist{font-size:44px}#fDist.words{font-size:34px}
+  #fDir{font-size:22px;margin-top:2px}
+  #fRest{padding:8px 16px;border:0;border-top:1px solid var(--ink);gap:10px;overflow:visible}
+  #fRows{border:0}#fRows>*+*{border:0}
+  #fRest #fRows .row{padding:3px 0}
+  #fRows .wideonly,#fZoom,#fMore.wideonly{display:none}
+  .narrow{display:inline}
+  .fchips{top:10px;left:10px;max-width:calc(100% - 20px)}
+  .fchips button{padding:4px 10px}
+  .fchips small{font-size:11px}
+  #fNorth{top:66px;right:10px}
+  #find.pre #fMap{height:48vh}
+  #find.pre{grid-template-rows:auto auto auto}
 }
 </style>
 </head>
@@ -408,6 +488,8 @@ canvas[hidden]{display:none}
   <nav id="views" aria-label="Views"><button type="button" class="tab tset" id="setTab" aria-haspopup="dialog" aria-controls="setDlg">Settings</button></nav>
   <span class="grow"></span>
   <div id="conn" class="pill dimc" aria-live="polite">◌ Connecting</div>
+  <div id="fPill" class="pill dimc" aria-live="polite">◌ Connecting</div>
+  <button type="button" class="btn" id="fStop" hidden>Stop</button>
   <button type="button" class="btn" id="setBtn" aria-haspopup="dialog" aria-controls="setDlg">Settings</button>
 </header>
 <main class="wrap">
@@ -456,6 +538,47 @@ canvas[hidden]{display:none}
 <div id="flip" class="banner" role="alert" hidden><span id="flipT"></span><button type="button" class="btn pri" id="flipOk">✓ Done, it's flipped</button></div>
 <div id="note" class="banner sw" hidden></div>
 <p id="pmsg" class="msg" role="status" hidden></p>
+<section id="find" data-v="find" aria-label="Find the transmitter" hidden>
+  <div id="fBig"><p id="fDist" class="words">Find</p><p id="fDir"></p></div>
+  <div id="fMap">
+    <canvas id="fCan" tabindex="0" role="application" aria-label="Map of your position and the likely area. Drag to pan, pinch or scroll to zoom; arrow keys pan, plus and minus zoom, F follows you."></canvas>
+    <div id="fLay" class="fchips" role="group" aria-label="Map layer"></div>
+    <svg id="fNorth" viewBox="-23 -23 46 46" role="img" aria-label="North"><circle r="21"/><g id="fNeedle"><path d="M0 -17L5 -6H-5Z"/><text y="9" text-anchor="middle">N</text></g></svg>
+    <div id="fZoom" role="group" aria-label="Map zoom"><button type="button" class="btn zb" id="fIn" aria-label="Zoom the map in">+</button><button type="button" class="btn zb" id="fOut" aria-label="Zoom the map out">−</button></div>
+    <div id="fLow">
+      <button type="button" class="btn" id="fFollow" hidden>◎ Follow me</button>
+      <div id="fAttr" hidden></div>
+      <div id="fNotes" role="status"></div>
+    </div>
+  </div>
+  <div id="fRest">
+    <dl id="fRows" class="rl kv">
+      <div class="row"><dt>Likely area</dt><dd id="fArea">—</dd></div>
+      <div class="row wideonly"><dt>Earlier area</dt><dd id="fPrev">—</dd></div>
+      <div class="row"><dt>Signal</dt><dd><span id="fSig">—</span><span id="fSigT" class="narrow"></span></dd></div>
+      <div class="row wideonly"><dt>Trend</dt><dd id="fTrend">—</dd></div>
+      <div class="row wideonly"><dt>Distance covered</dt><dd id="fWalk">—</dd></div>
+      <div class="row wideonly"><dt>Time out</dt><dd id="fTime">—</dd></div>
+    </dl>
+    <div id="fIdle" hidden><button type="button" class="btn big pri" id="fStart">Start<small>Then walk or drive with the uConsole in your pack</small></button>
+      <p class="note">Readings are automatic. The band plan stays on Manual during a search.</p></div>
+    <div id="fStopped" class="row2" hidden><button type="button" class="btn pri" id="fResume">Resume</button><button type="button" class="btn" id="fDiscard">Discard</button></div>
+    <div id="fSure" hidden><p class="v">▲ Discard this search and its track? This can't be undone.</p><div class="row2" style="margin-top:8px"><button type="button" class="btn" id="fSureYes">Discard it</button><button type="button" class="btn pri" id="fSureNo">Keep it</button></div></div>
+    <p id="fMsg" class="msg" role="alert" style="margin:0" hidden></p>
+    <div id="fSave" hidden><span>Save as</span><a id="fGeo" download>GeoJSON</a><a id="fGpx" download>GPX</a></div>
+    <div id="fMore" class="wideonly"><button type="button" class="btn wide" id="fPreGo">Preload maps<small>Download an area while you have internet</small></button></div>
+    <div id="fPre" hidden>
+      <div><p class="lc">Size of the square</p><div class="fstep"><button type="button" class="btn" id="fKmDn" aria-label="Smaller square">−</button><b id="fKm" role="status"></b><button type="button" class="btn" id="fKmUp" aria-label="Larger square">+</button></div></div>
+      <div><p class="lc">Layers</p><div id="fPreL" role="group" aria-label="Layers to download"></div><p class="note">Terrain and satellite cover the US only.</p></div>
+      <div><p class="lc"><label for="fName">Name</label></p><input type="text" id="fName" maxlength="40" autocomplete="off"></div>
+      <button type="button" class="btn big pri" id="fDown">Download<small id="fEst" role="status"></small></button>
+      <p id="fPreMsg" class="msg" role="status" style="margin:0" hidden></p>
+      <div id="fJob" hidden><p id="fJobT" class="v"></p><div class="fbar" id="fJobB" role="progressbar" aria-label="Map download" aria-valuemin="0" aria-valuemax="100"><i></i></div><button type="button" class="btn wide" id="fJobX">Cancel download</button></div>
+      <div id="fAreasW"><p class="lc">On the uConsole</p><div id="fAreas" class="rl"></div></div>
+      <button type="button" class="btn wide" id="fPreX">Back to Find</button>
+    </div>
+  </div>
+</section>
 <div class="cols">
 <div class="col" id="colA">
 <section class="sec" id="bPlan" data-v="digital" data-live hidden>
@@ -544,6 +667,9 @@ canvas[hidden]{display:none}
   </div>
   <p class="note">The uConsole speaker starts muted every time rxd starts or changes station.</p>
   <p class="note">Audio may stop when the phone locks or the browser goes to the background.</p>
+</section>
+<section class="sec" id="findCard" data-v="listen manual">
+  <button type="button" class="btn wide" id="fGo">Find the transmitter<small>Walk or drive, and see where this signal comes from</small></button>
 </section>
 <fieldset id="qual" class="sec" data-v="listen" data-live disabled>
   <div class="sech"><h2>Sound</h2></div>
@@ -800,9 +926,9 @@ function swWords(u) {
   return (u.ok ? "✓ " : "▲ ") + sideWord(u.position) + " (confirmed " + confTime(u.confirmed_at) + ")";
 }
 // switch:words end
-async function api(path, body) {
+async function api(path, body, ms) {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), 4000);
+  const t = setTimeout(() => ctl.abort(), ms || 4000);
   try {
     const opt = body === undefined ? {cache: "no-store", signal: ctl.signal}
       : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal: ctl.signal};
@@ -830,7 +956,7 @@ async function pollStatus() {
     backoff = Math.min(backoff ? backoff * 2 : 1000, switching ? 1000 : 10000);
     if (fails >= 2 || conn !== "ok") setConn("down");
   }
-  statusTimer = setTimeout(pollStatus, backoff || (document.hidden ? 5000 : 500));
+  statusTimer = setTimeout(pollStatus, backoff || (document.hidden ? 5000 : view === "find" ? 3000 : 500));
 }
 
 // Tuning: fields merge into one pending request; one request in flight at a time.
@@ -890,7 +1016,7 @@ function setConn(c) {
     if (st) { $("hiu").classList.add("stale"); setText($("hiuS"), "Last known. rxd is not answering."); }
     drawSpecMsg(downMsg());
   }
-  if (c === "ok") { pollSpecSoon(); if (profAvail && !profiles) loadProfiles(); }
+  if (c === "ok") { if (F.on && F.fails) fPoll(); pollSpecSoon(); if (profAvail && !profiles) loadProfiles(); }
 }
 function downMsg() { return switching ? "■ Switching to " + switching.name + "…" : "✕ Disconnected"; }
 function renderConn() {
@@ -994,7 +1120,7 @@ function applyStatus(s) {
   renderHead();
   if (profAvail && profiles && !switching && !profLoading && s.profile !== profiles.active && s.profile !== profAskedFor) loadProfiles();
   if (A.on && rateFor(s.mode) !== A.want) connectAudio();
-  js8Sync(); wsprSync();
+  js8Sync(); wsprSync(); fVersion(s.version);
 }
 
 function renderFreq() {
@@ -1154,6 +1280,7 @@ track(bwEl, "bandwidth"); track(gainEl, "gain_db"); track(volEl, "volume");
 // ---------------------------------------------------------------- keys and wheel
 document.addEventListener("keydown", e => {
   const t = e.target;
+  if (view === "find") return;   // the arrows are its map's, and the radio stays put
   if (e.altKey || e.ctrlKey || e.metaKey || $("ctl").disabled || !$("setDlg").hidden || !$("swConf").hidden) return;
   if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
   const i = STEPS.indexOf(step);
@@ -1293,7 +1420,7 @@ function readColors() {
   col.wfMark = WF_MAPS.find(x => x[0] === wfMap)[3] || col.mark;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", col.bg);
-  rerenderWaterfall(); redrawSpec();
+  rerenderWaterfall(); redrawSpec(); fTheme();
 }
 function dpr() { return window.devicePixelRatio || 1; }
 function fit(c) {
@@ -1847,11 +1974,11 @@ document.addEventListener("keydown", e => {
 // Manual is the only view that sticks, and only because the user chose it.
 const LISTEN_MODES = ["WFM", "FM", "AM"];
 const GROUPS = [["WFM", "Broadcast FM"], ["FM", "VHF · UHF"], ["AM", "AM"]];
-const VIEWS = [["digital", "Digital"], ["listen", "Listen"], ["manual", "Manual", "tuning"]];
+const VIEWS = [["digital", "Digital"], ["listen", "Listen"], ["manual", "Manual", "tuning"], ["find", "Find"]];
 const DECODERS = [["js8", "JS8"], ["wspr", "WSPR"]];
 let profiles = null, profAvail = true, profLoading = false, profAskedFor = null;
 let switching = null, switchTimer = 0, flipText = "";
-let view = load("view") === "manual" ? "manual" : null, viewFor = null;
+let view = ["manual", "find"].indexOf(load("view")) >= 0 ? load("view") : null, viewFor = null;
 // rxd and radio say "decoder"; older ones only the js8 flag
 function pdec(p) { return p.decoder || null; }
 function pkind(p) { return pdec(p) ? "digital" : LISTEN_MODES.indexOf(p.mode) >= 0 ? "listen" : "manual"; }
@@ -1899,13 +2026,14 @@ async function loadProfiles() {
 
 function autoView() {
   const n = activeName(), k = curKind();
+  if (view === "find") { viewFor = n; return; }   // a search stays on screen whatever is tuned
   if (!profAvail) { view = "manual"; return; }
   if (view === "manual" && load("view") === "manual") { viewFor = n; return; }
   if (n && k && n !== viewFor) { viewFor = n; view = k; }
 }
 function setView(v) {
   view = v;
-  if (v === "manual") store("view", "manual"); else forget("view");
+  if (v === "manual" || v === "find") store("view", v); else forget("view");
   viewFor = activeName();
   renderView();
   window.scrollTo(0, 0);
@@ -1923,9 +2051,9 @@ const LAYOUT = {
   // rest they're in the way of scrolling to it
   digital: [["bPlan", "jPick", "jStat", "wStat"], ["mapCard", "js8", "wspr"],
     ["wStat", "jPick", "bPlan", "jStat", "mapCard", "js8", "wspr"]],
-  listen: [["hd", "listenCard", "qual"], ["lPick"], ["hd", "listenCard", "lPick", "qual"]],
-  manual: [["ctl", "ctl2", "audioCard", "listenCard"], ["scope", "stats", "aPick", "js8", "wspr"],
-    ["ctl", "scope", "ctl2", "audioCard", "listenCard", "stats", "aPick", "js8", "wspr"]]
+  listen: [["hd", "listenCard", "findCard", "qual"], ["lPick"], ["hd", "listenCard", "findCard", "lPick", "qual"]],
+  manual: [["ctl", "ctl2", "audioCard", "listenCard", "findCard"], ["scope", "stats", "aPick", "js8", "wspr"],
+    ["ctl", "scope", "findCard", "ctl2", "audioCard", "listenCard", "stats", "aPick", "js8", "wspr"]]
 };
 let laidOut = "";
 function layout(v) {
@@ -1939,11 +2067,12 @@ function layout(v) {
 
 function renderView() {
   const v = view, k = curKind();
-  const mis = !!v && v !== "manual" && !!k && k !== v;
+  const mis = !!v && v !== "manual" && v !== "find" && !!k && k !== v;
   document.body.dataset.view = v || "";
   layout(v);
   for (const b of $("views").querySelectorAll("[data-view]")) {
-    b.hidden = !profAvail || !v;
+    // an rxd without Find has no Find tab; one without profiles has only Manual (and Find)
+    b.hidden = !v || (b.dataset.view === "find" ? F.avail !== true && v !== "find" : !profAvail && !(b.dataset.view === "manual" && F.avail));
     if (b.dataset.view === v) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   }
   for (const el of document.querySelectorAll("[data-v]")) {
@@ -1957,6 +2086,8 @@ function renderView() {
   // Audio on this device is for Listen and Manual only: the Digital view has
   // no card to show or stop a stream, so one still playing stops here
   if (v === "digital" && A.on) stopListen();
+  if (v === "find" && A.on) stopListen();
+  $("findCard").hidden = $("findCard").hidden || F.avail !== true;
   $("aPick").hidden = $("aPick").hidden || !profiles;
   $("lPick").hidden = $("lPick").hidden || !profAvail;
   $("jPick").hidden = $("jPick").hidden || !profAvail;
@@ -1975,6 +2106,7 @@ function renderView() {
   if (v === "listen") { home.appendChild($("sqSl")); home.appendChild($("auSl")); }
   renderProfiles(); renderQual(); renderHead();
   if (v === "manual") requestAnimationFrame(() => { onResize(); pollSpecSoon(); });
+  fSync();
 }
 
 let pickKey = "";
@@ -2520,7 +2652,7 @@ renderAudio();
 const JMAX = 500;
 let jOn = false, jKey = null, jSeq = 0, jTimer = 0, jHeard = new Map(), jFilt = "";
 function js8Sync() {
-  const want = !!(st && pdec(st) === "js8");
+  const want = !!(st && pdec(st) === "js8") && view !== "find";
   if (want && st.profile !== jKey) {
     jKey = st.profile; jOn = true; jSeq = 0; jHeard = new Map();
     $("jList").textContent = ""; setText($("jMsg"), "Loading decodes");
@@ -2760,7 +2892,7 @@ function renderGainAudio(s) {
 // ---------------------------------------------------------------- WSPR spots
 let wOn = false, wKey = null, wSeq = 0, wTimer = 0, wHeard = new Map(), wFilt = "", wBusy = false;
 function wsprSync() {
-  const want = !!(st && pdec(st) === "wspr");
+  const want = !!(st && pdec(st) === "wspr") && view !== "find";
   if (want && st.profile !== wKey) {
     wKey = st.profile; wOn = true; wSeq = 0; wHeard = new Map();
     $("wList").textContent = ""; setText($("wsMsg"), "Loading spots");
@@ -3540,6 +3672,1020 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", (
 document.addEventListener("visibilitychange", () => { if (!document.hidden && M.open) mapPoll(); });
 mapColors(); renderMapOpen(); renderInfo();
 if (M.open) mapPoll();
+
+// ---------------------------------------------------------------- Find: where a transmitter is
+// rxd does the finding (/api/v1/find): this view only shows it, and sends
+// start, stop, resume and discard. The way you're heading is up. Everything
+// from rxd is metric; everything shown is US units. Strings from rxd and from
+// map tiles go on the page as text only, never as HTML.
+// find:words begin
+const FT = 3.28084;
+// "40 ft", "850 ft", "0.2 mi", "12 mi"
+function fDist(m) {
+  const q = m * FT, r = q < 95 ? Math.round(q / 10) * 10 : Math.round(q / 50) * 50;
+  if (r < 1000) return r + " ft";
+  const mi = q / 5280;
+  return (mi < 9.95 ? mi.toFixed(1) : Math.round(mi).toLocaleString("en-US")) + " mi";
+}
+// "3 acres", "150 acres", "1.6 sq mi"
+function fAreaWords(km2) {
+  const q = km2 * 0.386102, a = q * 640;
+  if (q >= 0.995) return (q < 99.5 ? q.toFixed(1) : Math.round(q).toLocaleString("en-US")) + " sq mi";
+  if (a < 0.1) return "under 0.1 acre";
+  const n = a < 9.95 ? trim(a, 1) : String(a < 100 ? Math.round(a) : Math.round(a / 10) * 10);
+  return n + (n === "1" ? " acre" : " acres");
+}
+const F_COMPASS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
+// the signed turn from one direction to another, -180 to 180
+function fTurn(from, to) { return ((to - from) % 360 + 540) % 360 - 180; }
+// With a real heading: "ahead, left". Without one: "south-east".
+function fWay(bearing, heading) {
+  if (heading === null || heading === undefined) return F_COMPASS[((Math.round(bearing / 45) % 8) + 8) % 8];
+  const r = fTurn(heading, bearing), a = Math.abs(r);
+  return a < 25 ? "ahead" : a > 155 ? "behind you" : a < 70 ? (r < 0 ? "ahead, left" : "ahead, right")
+    : a < 115 ? (r < 0 ? "to your left" : "to your right") : (r < 0 ? "behind, left" : "behind, right");
+}
+function fMins(s) { const m = Math.floor(s / 60); return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; }
+function fAgo(s) { return s < 60 ? Math.max(0, Math.round(s)) + " s ago" : fMins(s) + " ago"; }
+function fBytes(b) { return b < 1e6 ? "under 1 MB" : b < 999.5e6 ? Math.round(b / 1e6) + " MB" : (b / 1e9).toFixed(1) + " GB"; }
+// The range rings to draw, [[feet, label], ...], at k pixels a foot: apart
+// enough for their labels, and none beyond the screen.
+const F_RINGS = [[25, "25 ft"], [50, "50 ft"], [100, "100 ft"], [250, "250 ft"], [500, "500 ft"], [1000, "1,000 ft"], [2640, "½ mi"],
+  [5280, "1 mi"], [10560, "2 mi"], [26400, "5 mi"], [52800, "10 mi"], [105600, "20 mi"], [264000, "50 mi"], [528000, "100 mi"],
+  [1056000, "200 mi"], [2640000, "500 mi"]];
+function fRings(k, max) {
+  const out = []; let last = 14;
+  for (const [ft, name] of F_RINGS) {
+    const r = ft * k;
+    if (r > max) break;
+    if (r - last >= 48) { out.push([ft, name]); last = r; }
+  }
+  return out;
+}
+// A phone's compass reading as degrees from north, or null unless the event
+// says it is absolute. turn: how far the screen is rotated. Held flat, the top
+// of the phone points the way; held up, its back does.
+function fCompassDeg(e, turn) {
+  if (typeof e.webkitCompassHeading === "number" && isFinite(e.webkitCompassHeading)) {
+    const acc = e.webkitCompassAccuracy;
+    if (e.webkitCompassHeading < 0 || (typeof acc === "number" && (acc < 0 || acc > 30))) return null;
+    return (e.webkitCompassHeading + turn + 360) % 360;
+  }
+  if (e.absolute !== true || typeof e.alpha !== "number" || typeof e.beta !== "number" || typeof e.gamma !== "number") return null;
+  const r = Math.PI / 180, a = e.alpha * r, b = e.beta * r, g = e.gamma * r;
+  const flat = Math.cos(b) > 0.35;
+  const x = flat ? -Math.cos(b) * Math.sin(a) : -Math.cos(a) * Math.sin(g) - Math.sin(a) * Math.sin(b) * Math.cos(g);
+  const y = flat ? Math.cos(b) * Math.cos(a) : -Math.sin(a) * Math.sin(g) + Math.cos(a) * Math.sin(b) * Math.cos(g);
+  if (Math.hypot(x, y) < 0.1) return null;
+  return ((Math.atan2(x, y) / r + turn) % 360 + 360) % 360;
+}
+// find:words end
+
+// find:mvt begin
+// Mapbox vector tiles (protobuf), only as much as the Street layer draws:
+// {layer: {extent, features: [{type 1 point, 2 line, 3 shape, tags, parts: [[x, y, x, y, ...], ...]}]}}.
+// The bytes are untrusted: every length is checked, and a bad tile throws.
+function mvtDecode(u8) {
+  const td = new TextDecoder(), out = Object.create(null);
+  const bad = () => { throw new Error("bad tile"); };
+  // walks the message in bytes [p, end): on(field, wire type, r) reads a value it knows and returns true
+  function message(p, end, on) {
+    const r = {
+      more: () => p < end,
+      varint() {
+        let v = 0, m = 1;
+        for (let i = 0; i < 10; i++) {
+          if (p >= end) bad();
+          const b = u8[p++];
+          v += (b & 127) * m; m *= 128;
+          if (b < 128) return v;
+        }
+        return bad();
+      },
+      zigzag() { const n = r.varint(); return n % 2 ? -(n + 1) / 2 : n / 2; },
+      span() { const n = r.varint(), s = p; if (n > end - p) bad(); p += n; return [s, p]; },
+      text() { const s = r.span(); return td.decode(u8.subarray(s[0], Math.min(s[1], s[0] + 400))); }
+    };
+    while (p < end) {
+      const t = on ? r.varint() : bad(), w = t % 8;
+      if (on((t - w) / 8, w, r)) continue;
+      if (w === 0) r.varint(); else if (w === 1) p += 8; else if (w === 2) r.span(); else if (w === 5) p += 4; else bad();
+      if (p > end) bad();
+    }
+  }
+  function geometry(s) {
+    const parts = []; let x = 0, y = 0, cur = null;
+    message(s[0], s[1], (f, w, r) => {
+      // not a message: a run of commands, the first already read as f and w
+      let cmd = w, n = f;
+      for (;;) {
+        if (cmd === 1 || cmd === 2) {
+          for (let i = 0; i < n; i++) {
+            x += r.zigzag(); y += r.zigzag();
+            if (cmd === 1) parts.push(cur = [x, y]); else if (cur) cur.push(x, y); else bad();
+          }
+        } else if (cmd === 7) { if (cur && cur.length > 2) cur.push(cur[0], cur[1]); } else bad();
+        if (!r.more()) return true;
+        const c = r.varint(); cmd = c % 8; n = (c - cmd) / 8;
+      }
+    });
+    return parts;
+  }
+  message(0, u8.length, (f0, w0, r0) => {
+    if (f0 !== 3 || w0 !== 2) return false;
+    const L = {extent: 4096, features: []}, keys = [], vals = [], feats = [], sp = r0.span();
+    let name = "";
+    message(sp[0], sp[1], (f, w, r) => {
+      if (f === 1 && w === 2) name = r.text();
+      else if (f === 2 && w === 2) feats.push(r.span());
+      else if (f === 3 && w === 2) keys.push(r.text());
+      else if (f === 4 && w === 2) {
+        const v = r.span(); let t = null;   // only words matter here
+        message(v[0], v[1], (f2, w2, r2) => { if (f2 === 1 && w2 === 2) { t = r2.text(); return true; } return false; });
+        vals.push(t);
+      } else if (f === 5 && w === 0) L.extent = r.varint() || 4096;
+      else return false;
+      return true;
+    });
+    for (const s of feats) {
+      const o = {type: 0, tags: Object.create(null), parts: []}; let g = null;
+      message(s[0], s[1], (f, w, r) => {
+        if (f === 2 && w === 2) {
+          const t = r.span();
+          message(t[0], t[1], (hi, lo, r2) => {
+            let k = hi * 8 + lo;
+            for (;;) {
+              const v = r2.varint();
+              if (k < keys.length && v < vals.length && vals[v] !== null) o.tags[keys[k]] = vals[v];
+              if (!r2.more()) return true;
+              k = r2.varint();
+            }
+          });
+        } else if (f === 3 && w === 0) o.type = r.varint();
+        else if (f === 4 && w === 2) g = r.span();
+        else return false;
+        return true;
+      });
+      if (g) { o.parts = geometry(g); L.features.push(o); }
+    }
+    out[name] = L;
+    return true;
+  });
+  return out;
+}
+// find:mvt end
+
+// ---- state: what rxd last said (F.doc), the view (V) and where it's gliding to (T)
+const F = {avail: null, ver: undefined, on: false, doc: null, id: null, seq: 0, okAt: 0, saidAt: 0, fails: 0, timer: 0, busy: false, gen: 0, acting: false,
+  o: null, me: null, fix: null, fixAt: 0, hdg: null, follow: true, pre: false, stale: false, sure: false, msg: "",
+  area: null, areaKey: "", areaN: 0, centre: null, pts: [], path: null, minStep: 2, w: 0, h: 0, low: 0, raf: 0, anim: null, frameAt: 0, drawn: false,
+  layer: load("findLayer") || "", maps: null, mapsTimer: 0, mapsBusy: false, bare: false, cAsk: false, cOn: false, cDeg: null, cAt: -1e9, cDrawn: -1e9, cRaw: null};
+const V = {x: 0, y: 0, s: 0.35, rot: 0, mx: 0, my: 0}, T = {x: 0, y: 0, s: 0.35, rot: 0, mx: 0, my: 0};
+const fCan = $("fCan"), fMapEl = $("fMap"), fg = fCan.getContext("2d");
+const F_ORANGE = "#e07410", F_TRACK = "#1f6f5c", F_WHITE = "#ffffff", F_INK = "#15191f";
+const fPhone = /iPhone|iPod|Android.+Mobile/.test(navigator.userAgent);
+function num(x) { return typeof x === "number" && isFinite(x); }
+function fPlace(p) { return !!p && num(p.lat) && num(p.lon) && Math.abs(p.lat) < 85 && Math.abs(p.lon) <= 180; }
+
+// ---- local map coordinates: metres east and south of an origin near the search
+function fSetOrigin(lat, lon) {
+  F.o = {lat: lat, lon: lon, x: mercX(lon, 0) / MTILE, y: mercY(lat, 0) / MTILE, c: 40075016.686 * Math.cos(lat * Math.PI / 180)};
+}
+function fXY(lat, lon) { return [(mercX(lon, 0) / MTILE - F.o.x) * F.o.c, (mercY(lat, 0) / MTILE - F.o.y) * F.o.c]; }
+function fLatLon(x, y) { return [unmercY((F.o.y + y / F.o.c) * MTILE, 0), (F.o.x + x / F.o.c) * 360 - 180]; }
+// true metres per local metre there: 1 at the origin, off by a little a long drive away
+function fTrue(y) { return Math.cos(fLatLon(0, y)[0] * Math.PI / 180) / Math.cos(F.o.lat * Math.PI / 180); }
+function fAnchor() { return [F.w / 2, F.pre ? F.h / 2 : Math.round((F.h - F.low) * 0.64)]; }
+function fScreen(x, y) {
+  const a = -V.rot * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), dx = (x - V.x) * V.s, dy = (y - V.y) * V.s, q = fAnchor();
+  return [q[0] + dx * c - dy * s, q[1] + dx * s + dy * c];
+}
+function fUnscreen(sx, sy) {
+  const a = V.rot * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), q = fAnchor(), dx = (sx - q[0]) / V.s, dy = (sy - q[1]) / V.s;
+  return [V.x + dx * c - dy * s, V.y + dx * s + dy * c];
+}
+function fTransform(g, d) {
+  const a = -V.rot * Math.PI / 180, c = Math.cos(a) * V.s * d, s = Math.sin(a) * V.s * d, q = fAnchor();
+  g.setTransform(c, s, -s, c, q[0] * d - V.x * c + V.y * s, q[1] * d - V.x * s - V.y * c);
+}
+
+// ---- what rxd says
+function fReset() {
+  F.seq = 0; F.pts = []; F.path = null; F.minStep = 2; F.area = null; F.areaKey = ""; F.centre = null; F.me = null; F.fix = null; F.hdg = null; F.drawn = false;
+}
+// Somewhere to look before there's a position: the station's grid square, else the middle of the US.
+function fHome() {
+  const g = String((st && st.station && st.station.grid) || "").toUpperCase(), m = /^([A-R])([A-R])(\d)(\d)(?:([A-X])([A-X]))?/.exec(g);
+  if (!m) return [39.5, -98.4, 0.00008];
+  const n = c => c.charCodeAt(0) - 65;
+  return [n(m[2]) * 10 - 90 + +m[4] + (m[6] ? (n(m[6]) + 0.5) / 24 : 0.5), n(m[1]) * 20 - 180 + m[3] * 2 + (m[5] ? (n(m[5]) + 0.5) / 12 : 1), m[5] ? 0.05 : 0.004];
+}
+function fApply(d) {
+  if (!d || typeof d.state !== "string") return;
+  F.fails = 0; F.okAt = Date.now(); F.saidAt = now();
+  if (d.id !== F.id || d.state === "idle") { if (d.id !== F.id || F.seq) fReset(); F.id = d.id; }
+  F.doc = d;
+  if (d.state !== "stopped") F.sure = false;
+  const run = d.state === "running";
+  // the fix is lost when rxd says so, or when its time stops moving
+  if (fPlace(d.position)) {
+    if (d.position.time !== F.fix || !run) { F.fix = d.position.time; F.fixAt = now(); }
+    const p = [d.position.lat, d.position.lon];
+    if (!F.o || Math.hypot(...fXY(...p)) > 400000) { const s = F.seq; fSetOrigin(...p); if (s) { fReset(); F.fix = d.position.time; F.fixAt = now(); } F.drawn = false; }
+    F.me = fXY(...p);
+  }
+  fApplyArea(d.area);
+  F.hdg = run && fHasFix() && d.heading && num(d.heading.deg) ? ((d.heading.deg % 360) + 360) % 360 : null;
+  fCompassUse();
+  fAim(); fRender();
+}
+// as of rxd's last answer: an rxd that stops answering says nothing about its GPS
+function fHasFix() { return !!F.doc && fPlace(F.doc.position) && F.saidAt - F.fixAt < 20000; }
+function fHeading() {
+  if (F.hdg !== null) return F.hdg;
+  return F.cOn && F.cDeg !== null && now() - F.cAt < 3000 ? F.cDeg : null;
+}
+function fRingsOf(a) {
+  if (!Array.isArray(a)) return [];
+  return a.slice(0, 300).map(r => Array.isArray(r) ? r.filter(p => Array.isArray(p) && fPlace({lat: p[1], lon: p[0]})).map(p => fXY(p[1], p[0])) : []).filter(r => r.length > 2);
+}
+function fApplyArea(a) {
+  if (!a) { if (F.area) F.areaN++; F.area = null; F.areaKey = ""; F.centre = null; return; }
+  if (!F.o) { if (!fPlace(a.center)) return; fSetOrigin(a.center.lat, a.center.lon); }
+  F.centre = fPlace(a.center) ? fXY(a.center.lat, a.center.lon) : null;
+  const key = JSON.stringify([a.outline, a.core, F.o.lat, F.o.lon]);
+  if (key === F.areaKey) return;
+  F.areaKey = key; F.areaN++;
+  const path = rings => { const p = new Path2D(); for (const r of rings) { r.forEach((q, i) => i ? p.lineTo(q[0], q[1]) : p.moveTo(q[0], q[1])); p.closePath(); } return p; };
+  const o = fRingsOf(a.outline);
+  F.area = {pts: [].concat(...o), outline: path(o), core: path(fRingsOf(a.core))};
+}
+// The walked line, thinned as it grows so an all-day drive still draws fast.
+// A gap in time and place breaks it.
+function fAddTrack(points) {
+  for (const q of points) {
+    if (!Array.isArray(q) || !num(q[0]) || q[0] <= F.seq) continue;
+    F.seq = q[0];
+    if (!fPlace({lat: q[1], lon: q[2]})) continue;
+    if (!F.o) fSetOrigin(q[1], q[2]);
+    const p = fXY(q[1], q[2]), l = F.pts[F.pts.length - 1];
+    const gap = l && Math.hypot(p[0] - l[0], p[1] - l[1]);
+    if (l && gap < F.minStep) continue;
+    fLine([p[0], p[1], !l || (gap > 150 && q[4] - l[3] > 60), num(q[4]) ? q[4] : 0]);
+  }
+}
+function fLine(p) {
+  if (!F.path) F.path = new Path2D();
+  F.pts.push(p);
+  if (p[2]) F.path.moveTo(p[0], p[1]); else F.path.lineTo(p[0], p[1]);
+  if (F.pts.length > 6000) {
+    const old = F.pts; F.pts = []; F.path = null; F.minStep *= 2;
+    for (const q of old) { const l = F.pts[F.pts.length - 1]; if (!l || q[2] || Math.hypot(q[0] - l[0], q[1] - l[1]) >= F.minStep) fLine(q); }
+  }
+}
+
+// ---- polling: once a second while it runs and shows, never while hidden
+function fVersion(v) { if (v !== F.ver) { F.ver = v; if (view !== "find") fProbe(); } }
+// an older rxd has no /find: no tab and no button
+async function fProbe() {
+  try {
+    const r = await api(API + "/find");
+    if (r.ok && r.doc && typeof r.doc.state === "string") fAvail(true); else if (r.status === 404) fAvail(false);
+  } catch (e) {}
+}
+function fAvail(yes) {
+  if (F.avail === yes) return;
+  F.avail = yes;
+  if (!yes && view === "find") { view = null; viewFor = null; forget("view"); autoView(); showPmsg("This rxd can't find transmitters: it needs a newer version."); }
+  renderView();
+}
+function fShown() { return view === "find" && !document.hidden; }
+async function fPoll() {
+  clearTimeout(F.timer);
+  if (!fShown() || F.busy) return;
+  F.busy = true;
+  const gen = F.gen, t0 = now();
+  try {
+    const r = await api(API + "/find");
+    if (r.status === 404) { F.busy = false; fAvail(false); return; }
+    if (!r.ok || !r.doc || typeof r.doc.state !== "string") throw new Error("bad answer");
+    if (F.avail !== true) fAvail(true);
+    if (gen === F.gen) {   // not overtaken by a Start or Stop
+      fApply(r.doc);
+      if (num(r.doc.seq) && r.doc.seq > F.seq) await fCatchUp(r.doc);
+    }
+  } catch (e) { F.fails++; fRender(); }
+  F.busy = false;
+  const every = F.fails ? Math.min(5000, 1000 * Math.pow(2, F.fails - 1)) : F.doc && F.doc.state === "running" ? 1000 : 3000;
+  if (fShown()) { clearTimeout(F.timer); F.timer = setTimeout(fPoll, Math.max(100, every - (now() - t0))); }
+}
+async function fCatchUp(d) {
+  for (let i = 0; i < 100 && F.seq < d.seq; i++) {
+    const was = F.seq, r = await api(API + "/find/track?after=" + was, undefined, 20000);
+    if (!r.ok || !r.doc || r.doc.id !== F.id || !Array.isArray(r.doc.points)) return;
+    fAddTrack(r.doc.points);
+    if (F.seq === was) { F.seq = Math.max(was, num(r.doc.seq) ? r.doc.seq : was); break; }
+  }
+  if (!F.drawn) fAim();
+  fDrawSoon();
+}
+async function fAct(action) {
+  if (F.acting) return;
+  F.acting = true; F.gen++; F.msg = ""; fRender();
+  try {
+    const r = await api(API + "/find", {action: action}, 15000);
+    if (r.ok) { F.follow = true; if (r.doc && typeof r.doc.state === "string") fApply(r.doc); }
+    else F.msg = "✕ rxd refused: " + ((r.doc && r.doc.error) || "HTTP " + r.status);
+  } catch (e) { F.msg = "✕ Could not reach rxd. Nothing was changed."; }
+  F.acting = false; F.gen++; F.sure = false;
+  fRender(); fPoll();
+}
+
+// Entering and leaving the view
+function fSync() {
+  const on = view === "find";
+  if (on === F.on) return;
+  F.on = on;
+  if (on) { fSize(); fRender(); fAim(); fPoll(); fMaps(); fTick(); }
+  else { clearTimeout(F.timer); clearTimeout(F.mapsTimer); fPreload(false); }
+  fCompassUse();
+}
+// the one thing that changes with no word from rxd: how old what's shown is
+function fTick() { clearTimeout(F.tick); if (!F.on) return; if (!document.hidden) { fRender(); fDrawSoon(); } F.tick = setTimeout(fTick, 5000); }
+
+// ---- the words
+function fHz() { const d = F.doc, hz = d && num(d.hz) && d.hz ? d.hz : st ? st.freq : 0, p = hz ? trim(hz / 1e6, 4) : ""; return p ? (p.indexOf(".") < 0 ? p + ".0" : p) + " MHz" : "the signal"; }
+function fRender() {
+  if (!F.on) return;
+  const d = F.doc, s = d ? d.state : "", run = s === "running", a = d && d.area, down = F.fails >= 2 || (!d && F.fails > 0);
+  const fix = fHasFix(), air = d ? d.target_on_air : null, hdg = fHeading(), sig = d && d.signal;
+  $("find").classList.toggle("old", down && !!d);
+  // the header
+  const pill = down ? ["✕ No answer", "bad"] : !d ? ["◌ Connecting", "dimc"] : s === "stopped" ? ["■ Stopped", ""] : !run ? ["◌ Ready", "dimc"]
+    : air === true ? ["● Target on air", "ok"] : air === false ? ["○ Target off air", "warn"] : ["? Checking target", "dimc"];
+  setText($("fPill"), pill[0], "pill " + pill[1]);
+  $("fStop").hidden = !run; $("fStop").disabled = F.acting;
+  // distance and direction
+  let big, dir, words = true;
+  if (!d) { big = down ? "No answer" : "Find"; dir = down ? "Trying to reach the uConsole" : "Asking rxd"; }
+  else if (s === "idle") {
+    const p = profAt(d.hz, d.mode);
+    big = "Find " + fHz(); dir = p ? pdesc(p) : modeWord(d.mode) || "Tune to a signal first";
+  } else if (run && !fix) { big = "No GPS fix"; dir = "Give the uConsole a clear view of the sky"; }
+  else if (!a || a.vague || !num(a.distance_m)) { big = run ? "Keep going" : "Stopped"; dir = "Too early to say where"; }
+  else { big = fDist(a.distance_m); dir = num(a.bearing_deg) ? fWay(a.bearing_deg, hdg) : ""; words = false; }
+  setText($("fDist"), big, words ? "words" : ""); setText($("fDir"), dir);
+  // the rows
+  $("fRows").hidden = !d || s === "idle";
+  if (d) {
+    setText($("fArea"), a && num(a.km2) ? fAreaWords(a.km2) : "None yet");
+    setText($("fPrev"), a && num(a.previous_km2) ? fAreaWords(a.previous_km2) : "None yet");
+    const tr = sig && ["rising", "falling", "steady"].indexOf(sig.trend) >= 0 ? sig.trend : "";
+    const db = sig && num(sig.db) ? (sig.clipped ? "▲ over " : "") + (sig.db < 0 ? "−" : "") + Math.abs(sig.db).toFixed(1) + " dB" : "—";
+    setText($("fSig"), db); setText($("fSigT"), tr ? ", " + tr : "");
+    setText($("fTrend"), tr ? {rising: "↗ Rising", falling: "↘ Falling", steady: "→ Steady"}[tr] : "—");
+    setText($("fWalk"), num(d.distance_m) ? fDist(d.distance_m) : "—");
+    setText($("fTime"), num(d.elapsed_s) ? fMins(d.elapsed_s) : "—");
+  }
+  // the buttons
+  const pre = F.pre;
+  $("fIdle").hidden = s !== "idle" || pre; $("fStart").disabled = F.acting || down;
+  $("fStopped").hidden = s !== "stopped" || F.sure || pre; $("fSure").hidden = s !== "stopped" || !F.sure || pre;
+  $("fResume").disabled = $("fDiscard").disabled = $("fSureYes").disabled = F.acting || down;
+  $("fSave").hidden = s !== "stopped" || pre;
+  $("fMore").hidden = pre; $("fMore").className = run ? "wideonly" : "";
+  $("fPre").hidden = !pre;
+  if (pre) { $("fRows").hidden = true; setText($("fDist"), "Preload maps", "words"); setText($("fDir"), "Move the map until the square covers your area"); }
+  setText($("fMsg"), F.msg); $("fMsg").hidden = !F.msg;
+  $("fFollow").hidden = F.follow || pre;
+  fNotes(d, {down: down, run: run, fix: fix, air: air, clipped: !!(run && sig && sig.clipped)});
+}
+// What's wrong, over the foot of the map: a sign and words, and how old it is
+function fNotes(d, x) {
+  const out = [];
+  if (x.down && d) {
+    const at = new Date(F.okAt);
+    out.push(["✕ No answer from the uConsole. This is from " + hhmm(at) + ", ", null, fAgo((Date.now() - F.okAt) / 1000) + "."]);
+  }
+  if (d && !F.pre) {
+    if (d.state === "idle" && !x.fix) out.push(["◌ No GPS fix yet. Give the uConsole a clear view of the sky."]);
+    if (x.run && x.air === false) out.push(["○ Target off air: readings wait until it transmits."]);
+    if (x.clipped) out.push(["▲ Too strong to measure: counted as at least this strong."]);
+    if (Array.isArray(d.problems)) for (const p of d.problems.slice(0, 3)) if (typeof p === "string" && p) out.push(["▲ " + p.slice(0, 200)]);
+    if (x.run && F.cAsk && F.hdg === null) out.push(["◌ Standing still, so there's no heading.", ["Use this phone's compass", fCompassAsk]]);
+  }
+  if (F.bare) out.push(["◌ No " + fLayerName(F.layer).toLowerCase() + " map here, so this is a distance grid.", F.pre ? null : ["Preload maps", () => fPreload(true)]]);
+  const key = JSON.stringify(out.map(n => [n[0], n[1] && n[1][0]])), box = $("fNotes");
+  if (box.dataset.key !== key) {
+    box.dataset.key = key; box.textContent = "";
+    for (const n of out) {
+      const el = document.createElement("div"), t = document.createElement("span"), age = document.createElement("span");
+      el.className = "fnote"; t.textContent = n[0]; age.setAttribute("aria-live", "off"); t.appendChild(age); el.appendChild(t);
+      if (n[1]) { const b = document.createElement("button"); b.type = "button"; b.className = "btn"; b.textContent = n[1][0]; b.onclick = n[1][1]; el.appendChild(b); }
+      box.appendChild(el);
+    }
+  }
+  out.forEach((n, i) => setText(box.children[i].firstChild.lastChild, n[2] || ""));
+  // the notes cover the foot of the map: you move up to stay clear of them
+  const low = box.offsetHeight;
+  if (low !== F.low) { F.low = low; fAim(); }
+}
+
+// ---- the compass: only on a phone, only while the uConsole has no heading, and
+// only where the browser allows it (a secure page: plain http has none, and
+// nothing is said about it). It turns this picture and is never sent anywhere.
+function fCompassCan() { return fPhone && window.isSecureContext === true && typeof window.DeviceOrientationEvent === "function"; }
+if (fCompassCan()) F.cAsk = typeof DeviceOrientationEvent.requestPermission === "function";
+const F_CEV = "ondeviceorientationabsolute" in window ? "deviceorientationabsolute" : "deviceorientation";
+function fCompassUse() {
+  const want = fCompassCan() && !F.cAsk && !F.cNo && fShown() && !!F.doc && F.doc.state === "running" && F.hdg === null;
+  if (want === F.cOn) return;
+  F.cOn = want; F.cDeg = null; F.cRaw = null;
+  (want ? window.addEventListener : window.removeEventListener).call(window, F_CEV, fCompassEvent);
+}
+async function fCompassAsk() {   // from a tap: iOS asks the person
+  let ok = false;
+  try { ok = await DeviceOrientationEvent.requestPermission() === "granted"; } catch (e) {}
+  F.cAsk = false; F.cNo = !ok;
+  fCompassUse(); fRender();
+}
+function fCompassEvent(e) {
+  const so = window.screen && screen.orientation && num(screen.orientation.angle) ? screen.orientation.angle : 0;
+  const deg = fCompassDeg(e, so);
+  if (deg === null) return;
+  const r = deg * Math.PI / 180, q = F.cRaw || [Math.sin(r), Math.cos(r)];
+  F.cRaw = [q[0] * 0.85 + Math.sin(r) * 0.15, q[1] * 0.85 + Math.cos(r) * 0.15];
+  F.cAt = now();
+  const d = (Math.atan2(F.cRaw[0], F.cRaw[1]) * 180 / Math.PI + 360) % 360;
+  // a hand shakes: at most five times a second, and only for a real turn
+  if (now() - F.cDrawn < 200 || (F.cDeg !== null && Math.abs(fTurn(F.cDeg, d)) < 3)) return;
+  F.cDrawn = now(); F.cDeg = d;
+  fAim(); fRender();
+}
+
+// ---- the view: you below the centre, your heading up, zoomed to fit you and the area
+function fFit(rot) {
+  const c = F.me || F.centre;
+  let s = 0.35;
+  if (F.area && c) {
+    const a = -rot * Math.PI / 180, co = Math.cos(a), si = Math.sin(a), q = fAnchor();
+    const l = q[0] - 22, t = q[1] - 74, b = F.h - F.low - q[1] - 46;
+    s = 1.4;
+    for (const p of F.area.pts.concat(F.centre ? [F.centre] : [])) {
+      const dx = p[0] - c[0], dy = p[1] - c[1], x = Math.abs(dx * co - dy * si), y = dx * si + dy * co;
+      if (x > 1) s = Math.min(s, l / x);
+      if (y < -1) s = Math.min(s, t / -y); else if (y > 1) s = Math.min(s, b / y);
+    }
+    s = Math.max(s, 1e-5);
+  }
+  return s;
+}
+function fAim() {
+  if (!F.on || !F.w) return;
+  const c = F.me || F.centre;
+  if (!F.o || (!c && F.follow && !F.pre)) {
+    const h = fHome();
+    if (!F.o || F.o.lat !== h[0] || F.o.lon !== h[1]) { fSetOrigin(h[0], h[1]); T.x = T.y = 0; T.s = h[2]; }
+    fGo(true); return;
+  }
+  if (c) { T.mx = c[0]; T.my = c[1]; }
+  if (F.follow && !F.pre && c) {
+    // the map turns for a real change of direction, not for the GPS's jitter
+    const h = fHeading();
+    if (h !== null && (Math.abs(fTurn(T.rot, h)) > 6 || !F.drawn)) T.rot = h;
+    T.x = c[0]; T.y = c[1];
+    const s = fFit(T.rot);
+    if (!F.drawn || s < T.s * 0.97 || s > T.s * 1.25) T.s = s < T.s || !F.drawn ? s * (F.area ? 0.96 : 1) : s * 0.92;
+  }
+  fGo(!F.drawn || !c);
+  if (c) F.drawn = true;
+}
+// Glide there, unless it's too small to see, or the person asked for less motion
+function fGo(jump) {
+  const turn = fTurn(V.rot, T.rot), far = Math.hypot(T.x - V.x, T.y - V.y) * V.s, you = Math.hypot(T.mx - V.mx, T.my - V.my) * V.s;
+  const small = far < 4 && you < 4 && Math.abs(turn) < 1.5 && Math.abs(Math.log(T.s / V.s)) < 0.02;
+  if (far < 0.4 && you < 0.4 && Math.abs(turn) < 0.2 && T.s === V.s && !jump) {
+    // standing still: draw only what's new
+    const look = [fHeading(), fHasFix(), F.areaN, F.pts.length, F.low].join();
+    if (look !== F.look) { F.look = look; fDrawSoon(); }
+    return;
+  }
+  if (jump || small || far > 3000 || lessMotion.matches || document.hidden) { Object.assign(V, T); F.anim = null; }
+  else F.anim = {t: 0, from: Object.assign({}, V), turn: turn};
+  fDrawSoon();
+}
+function fDrawSoon() { if (!F.raf && F.on && !document.hidden) F.raf = requestAnimationFrame(fFrame); }
+function fFrame(t) {
+  F.raf = 0;
+  if (!F.on) return;
+  const a = F.anim;
+  if (a) {
+    if (t - F.frameAt < 30) { fDrawSoon(); return; }   // 30 a second is smooth enough, at half the cost
+    if (!a.t) a.t = t - 16;
+    const f = Math.min(1, (t - a.t) / 450), e = 1 - Math.pow(1 - f, 3);
+    for (const k of ["x", "y", "mx", "my"]) V[k] = a.from[k] + (T[k] - a.from[k]) * e;
+    V.s = a.from.s * Math.pow(T.s / a.from.s, e);
+    V.rot = (a.from.rot + a.turn * e + 360) % 360;
+    if (f === 1) { Object.assign(V, T); F.anim = null; }
+  }
+  F.frameAt = t;
+  fDraw();
+  if (F.anim) fDrawSoon();
+}
+function fSize() {
+  const w = fMapEl.clientWidth, h = fMapEl.clientHeight, d = Math.min(2, dpr());
+  if (w === F.w && h === F.h && d === F.d) return false;
+  F.w = w; F.h = h; F.d = d;
+  fCan.width = Math.round(w * d); fCan.height = Math.round(h * d);
+  return true;
+}
+
+// ---- map layers
+const F_LAYERS = [["default", "Default"], ["street", "Street"], ["terrain", "Terrain"], ["satellite", "Satellite"]];
+function fLayerName(id) { const x = F_LAYERS.find(l => l[0] === id); return x ? x[1] : id; }
+function fLayerDoc(id) { return (F.maps && F.maps.layers.find(l => l.id === id)) || null; }
+// the one picked, if it's here; else the most useful one that is
+function fLayer() {
+  const ok = id => { const l = fLayerDoc(id); return !!(l && l.available); };
+  return ok(F.layer) || F.layer === "default" ? F.layer : ["terrain", "street", "satellite"].find(ok) || "default";
+}
+function fRenderLayers() {
+  const box = $("fLay"), cur = fLayer();
+  if (!box.children.length) for (const [id, name] of F_LAYERS) {
+    const b = document.createElement("button");
+    b.type = "button"; b.dataset.l = id; b.textContent = name;
+    b.appendChild(document.createElement("small"));
+    b.onclick = () => { F.layer = id; store("findLayer", id); fRenderLayers(); fDrawSoon(); };
+    box.appendChild(b);
+  }
+  for (const b of box.children) {
+    const l = fLayerDoc(b.dataset.l), off = b.dataset.l !== "default" && !(l && l.available);
+    b.disabled = off; b.setAttribute("aria-pressed", String(b.dataset.l === cur));
+    b.lastChild.hidden = !off; setText(b.lastChild, off ? (F.maps ? "not loaded" : "checking") : "");
+    b.title = off ? "No " + fLayerName(b.dataset.l).toLowerCase() + " maps on the uConsole yet: use Preload maps" : "";
+  }
+}
+async function fMaps() {
+  clearTimeout(F.mapsTimer);
+  if (!fShown() || F.mapsBusy) return;
+  F.mapsBusy = true;
+  try {
+    const r = await api(API + "/maps");
+    if (r.ok) fMapsApply(r.doc); else if (r.status === 404 && !F.maps) fMapsApply({layers: [], areas: []});
+  } catch (e) {}
+  F.mapsBusy = false;
+  if (fShown() && ((F.maps && F.maps.job && !F.maps.job.error) || !F.maps)) F.mapsTimer = setTimeout(fMaps, F.maps ? 1500 : 5000);
+}
+function fMapsApply(d) {
+  if (!d || !Array.isArray(d.layers)) return;
+  const had = F.maps && F.maps.job, was = F.maps;
+  F.maps = {layers: d.layers.filter(l => l && typeof l.id === "string"), areas: Array.isArray(d.areas) ? d.areas.filter(Boolean) : [], job: d.job || null};
+  if (had && !F.maps.job) F.preMsg = F.maps.areas.some(x => x.name === had.name) ? "✓ Downloaded " + had.name + "." : "■ Download cancelled.";
+  // new tiles on disk: forget what wasn't there
+  if (!was || was.areas.length !== F.maps.areas.length) for (const [k, t] of F_TILES) if (t.st === "none") F_TILES.delete(k);
+  fRenderLayers(); fRenderPre(); fDrawSoon();
+}
+
+// Tiles as rxd has them: "load", "ok" (bmp, or geo for Street), "none" (not on
+// the uConsole) or "err" (no answer, tried again in a while). Six at a time;
+// a drawing asks again for whatever it still wants.
+const F_TILES = new Map(), F_STREET = new Map();
+let fLoading = 0;
+function fTile(layer, z, x, y, ask) {
+  const key = layer + "/" + z + "/" + x + "/" + y;
+  let t = F_TILES.get(key);
+  if (t) {
+    if (t.st === "err" && now() - t.at > 5000 && ask) F_TILES.delete(key);
+    else { F_TILES.delete(key); F_TILES.set(key, t); return t; }   // most lately used last
+  }
+  if (!ask) return null;
+  if (!fCovered(layer, z, x, y)) { t = {st: "none", at: now()}; F_TILES.set(key, t); return t; }
+  if (fLoading >= 6) return null;
+  t = {st: "load", at: now()}; F_TILES.set(key, t); fLoading++;
+  fFetchTile(layer, key).then(got => Object.assign(t, got, {st: "ok"}), e => { t.st = e && e.gone ? "none" : "err"; t.at = now(); })
+    .then(() => { fLoading--; fDrawSoon(); });
+  return t;
+}
+// No asking for tiles outside every area that was preloaded
+function fCovered(layer, z, x, y) {
+  const has = layer === "default" || !F.maps ? [] : F.maps.areas.filter(a => Array.isArray(a.layers) && a.layers.indexOf(layer) >= 0 && Array.isArray(a.bbox) && a.bbox.length === 4 && a.bbox.every(num));
+  if (!has.length) return true;
+  const n = Math.pow(2, z), w = x / n * 360 - 180, e = (x + 1) / n * 360 - 180, top = unmercY(y / n * MTILE, 0), bot = unmercY((y + 1) / n * MTILE, 0);
+  return has.some(a => e >= a.bbox[0] && w <= a.bbox[2] && top >= a.bbox[1] && bot <= a.bbox[3]);
+}
+async function fFetchTile(layer, key) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 10000);
+  try {
+    const r = await fetch(API + "/tiles/" + key, {signal: ctl.signal});
+    if (!r.ok || r.status === 204) throw Object.assign(new Error("no tile"), {gone: r.status === 404 || r.status === 204});
+    const l = fLayerDoc(layer);
+    if ((l && l.format === "mvt") || layer === "street") {
+      let buf = new Uint8Array(await r.arrayBuffer());
+      if (buf[0] === 31 && buf[1] === 139 && window.DecompressionStream)
+        buf = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+      try { return {geo: fStreetGeo(mvtDecode(buf))}; } catch (e) { throw Object.assign(new Error("bad tile"), {gone: true}); }
+    }
+    const blob = await r.blob();
+    let bmp;
+    try { bmp = await createImageBitmap(blob); } catch (e) { throw Object.assign(new Error("bad tile"), {gone: true}); }
+    return {bmp: bmp};
+  } finally { clearTimeout(timer); }
+}
+function fTrim() {
+  for (const [k, t] of F_TILES) { if (F_TILES.size <= 260) break; if (t.st === "load") continue; if (t.bmp && t.bmp.close) t.bmp.close(); F_TILES.delete(k); }
+  for (const k of F_STREET.keys()) { if (F_STREET.size <= 24) break; F_STREET.delete(k); }
+}
+// The best there is for a tile: itself, else (an area preloaded in less detail,
+// or one still coming) the nearest wider one that's here.
+function fBest(layer, lo, z, x, y) {
+  let waiting = false;
+  for (let zz = z; zz >= lo && zz >= z - 7; zz--) {
+    const k = z - zz, t = fTile(layer, zz, x >> k, y >> k, !waiting);
+    if (t && t.st === "ok") return {t: t, z: zz, x: x >> k, y: y >> k, waiting: waiting};
+    if (!t || t.st !== "none") waiting = true;
+  }
+  return {t: null, waiting: waiting};
+}
+function fDrawTiles(g, C, dark) {
+  const id = fLayer(), l = fLayerDoc(id), street = id === "street", size = street ? 512 : 256;
+  F.srcs = new Map(); F.by = "";
+  if (!l || !l.available) return {want: 0, got: 0, waiting: 0};
+  const lo = num(l.min) ? l.min : 0, hi = num(l.max) ? l.max : 15, zf = Math.log2(V.s * F.o.c / size);
+  // the world map is for far out: closer in it's only a blur, and a distance grid says more
+  if (id === "default" && zf > hi + 1.5) return {want: 0, got: 0, waiting: 0};
+  let z = Math.round(zf + (F.d > 1 && !street ? 0.4 : 0));
+  z = Math.max(lo, Math.min(street ? hi + 3 : hi, z));
+  if (z - zf > 2.5) return {want: 0, got: 0, waiting: 0};
+  const n = Math.pow(2, z), side = F.o.c / n, cs = [[0, 0], [F.w, 0], [F.w, F.h], [0, F.h]].map(p => fUnscreen(p[0], p[1]));
+  const ix = v => (v / F.o.c + F.o.x) * n, iy = v => (v / F.o.c + F.o.y) * n;
+  const x0 = Math.floor(ix(Math.min(...cs.map(p => p[0])))), x1 = Math.floor(ix(Math.max(...cs.map(p => p[0]))));
+  const y0 = Math.max(0, Math.floor(iy(Math.min(...cs.map(p => p[1]))))), y1 = Math.min(n - 1, Math.floor(iy(Math.max(...cs.map(p => p[1])))));
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) > 400) return {want: 0, got: 0, waiting: 0};
+  const reach = side * V.s * 0.71, sum = {want: 0, got: 0, waiting: 0}, todo = [];
+  for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
+    const lx = (i / n - F.o.x) * F.o.c, ly = (j / n - F.o.y) * F.o.c, p = fScreen(lx + side / 2, ly + side / 2);
+    if (p[0] < -reach || p[0] > F.w + reach || p[1] < -reach || p[1] > F.h + reach) continue;
+    todo.push([Math.hypot(p[0] - F.w / 2, p[1] - F.h / 2), i, j, lx, ly]);
+  }
+  todo.sort((a, b) => a[0] - b[0]);   // the middle loads first
+  g.save(); fTransform(g, F.d); g.imageSmoothingEnabled = true;
+  const over = 0.6 / V.s;   // tiles overlap a hair, or a turned map shows its seams
+  for (const [, i, j, lx, ly] of todo) {
+    const x = ((i % n) + n) % n, zs = street ? Math.min(z, hi) : z, k = z - zs, b = fBest(id, lo, zs, x >> k, j >> k);
+    sum.want++; if (b.waiting) sum.waiting++;
+    if (!b.t) continue;
+    sum.got++;
+    const up = z - b.z, parts = Math.pow(2, up), px = x - b.x * parts, py = j - b.y * parts;
+    if (street) {
+      const pic = fStreetPic(b, up, px, py, z, x, j, dark);
+      if (pic) g.drawImage(pic, lx, ly, side + over, side + over);
+      F.srcs.set(b.z + "/" + b.x + "/" + b.y, {geo: b.t.geo, z: b.z, x: b.x + Math.floor(i / n) * Math.pow(2, b.z), y: b.y});
+    } else {
+      const m = b.t.bmp, w = m.width / parts, h = m.height / parts;
+      g.drawImage(m, px * w, py * h, w, h, lx, ly, side + over, side + over);
+    }
+  }
+  g.restore();
+  if (dark && sum.got && (id === "terrain" || id === "default")) {   // paper maps, dimmed for the dark
+    g.fillStyle = id === "default" ? "rgba(12,15,19,.66)" : "rgba(12,15,19,.36)"; g.fillRect(0, 0, F.w, F.h);
+  }
+  F.by = sum.got && typeof l.attribution === "string" ? l.attribution : "";
+  return sum;
+}
+// Nothing to draw there: a plain grid whose squares are a round distance
+function fDrawGrid(g, C) {
+  const t = fTrue(V.y), step = (F_RINGS.map(r => r[0]).find(ft => ft / FT / t * V.s >= 64) || 2640000) / FT / t;
+  const cs = [[0, 0], [F.w, 0], [F.w, F.h], [0, F.h]].map(p => fUnscreen(p[0], p[1])), xs = cs.map(p => p[0]), ys = cs.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  g.beginPath();
+  for (let x = Math.ceil(x0 / step) * step; x <= x1; x += step) { g.moveTo(...fScreen(x, y0)); g.lineTo(...fScreen(x, y1)); }
+  for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) { g.moveTo(...fScreen(x0, y)); g.lineTo(...fScreen(x1, y)); }
+  g.strokeStyle = C.rule; g.lineWidth = 1; g.stroke();
+}
+
+// ---- Street: vector tiles in rxd's own colours
+const F_SKIN = {
+  light: {land: "#eeece6", wood: "#dbe2d0", grass: "#e3e8d8", wet: "#cbd5c4", water: "#b3c9d3", bld: "#cfcbc1", major: "#ffffff", minor: "#ffffff", edge: "#a3a69f", path: "#6b6f66", rail: "#5a6472", line: "#8a8f98"},
+  dark: {land: "#1b2026", wood: "#1d2a25", grass: "#202c27", wet: "#26332c", water: "#1c3a4a", bld: "#343b44", major: "#76818e", minor: "#4d5762", edge: "#0f1317", path: "#93a095", rail: "#8a94a1", line: "#6b7582"}};
+const F_WOOD = ["wood", "forest"], F_GRASS = ["park", "grass", "grassland", "meadow", "nature_reserve", "national_park", "protected_area", "golf_course", "recreation_ground",
+  "cemetery", "scrub", "farmland", "farm", "pitch", "garden", "village_green"], F_WET = ["wetland", "swamp", "marsh"];
+const F_PLACES = ["locality", "neighbourhood", "neighborhood", "macrohood", "borough", "city", "town", "village", "hamlet"], F_POIS = ["peak", "park", "nature_reserve", "national_park", "forest", "beach"];
+// a decoded tile as one path for each kind of thing, and its labels
+function fStreetGeo(layers) {
+  const P = {}, labels = [];
+  const add = (k, f, e, close) => {
+    const p = P[k] || (P[k] = new Path2D());
+    for (const r of f.parts) { if (r.length < 4) continue; p.moveTo(r[0] / e, r[1] / e); for (let i = 2; i < r.length; i += 2) p.lineTo(r[i] / e, r[i + 1] / e); if (close) p.closePath(); }
+  };
+  const label = (f, e, kind, rank) => {
+    const t = f.tags.name; if (!t || !f.parts.length) return;
+    let r = f.parts[0];
+    for (const q of f.parts) if (q.length > r.length) r = q;
+    const m = f.type === 2 ? Math.floor(r.length / 4) * 2 : 0, x = r[m] / e, y = r[m + 1] / e;
+    if (f.type !== 3 && x >= 0 && x < 1 && y >= 0 && y < 1) labels.push({x: x, y: y, text: t.slice(0, 40), kind: kind, rank: rank});
+  };
+  for (const name of ["landcover", "landuse", "water", "buildings", "roads", "boundaries", "places", "pois"]) {
+    const L = layers[name]; if (!L) continue;
+    for (const f of L.features) {
+      const k = f.tags.kind || f.tags["pmap:kind"] || "", d = f.tags.kind_detail || f.tags["pmap:kind_detail"] || "", e = L.extent;
+      if (name === "landcover" || name === "landuse") { if (f.type === 3) { const c = F_WOOD.indexOf(k) >= 0 ? "wood" : F_WET.indexOf(k) >= 0 ? "wet" : F_GRASS.indexOf(k) >= 0 ? "grass" : ""; if (c) add(c, f, e, true); } }
+      else if (name === "water") { if (f.type === 3) add("water", f, e, true); else if (f.type === 2) add("stream", f, e); if (f.type !== 3) label(f, e, "water", 2); }
+      else if (name === "buildings") { if (f.type === 3) add("bld", f, e, true); }
+      else if (name === "boundaries") { if (f.type === 2) add("line", f, e); }
+      else if (name === "roads") {
+        if (f.type !== 2) continue;
+        const c = k === "highway" || d === "motorway" || d === "trunk" ? "big" : k === "major_road" ? "major" : k === "path" || k === "other" && !d ? "path" : k === "rail" ? "rail" : k === "ferry" ? "" : "minor";
+        if (c) add(c, f, e);
+        if (c === "big" || c === "major" || c === "minor") label(f, e, "road", c === "big" ? 3 : c === "major" ? 4 : 5);
+      } else if (name === "places") { if (f.type === 1 && F_PLACES.indexOf(k) >= 0) label(f, e, "place", k === "locality" || k === "city" || k === "town" ? 0 : 1); }
+      else if (f.type === 1 && F_POIS.indexOf(k) >= 0) label(f, e, "poi", k === "peak" ? 2 : 3);
+    }
+  }
+  return {P: P, labels: labels};
+}
+// Street tile z/x/y as a picture, from the tile that has it (b), or a piece of a wider one
+function fStreetPic(b, up, px, py, z, x, y, dark) {
+  const key = [z, x, y, b.z, dark].join("/");
+  let c = F_STREET.get(key);
+  if (c) { F_STREET.delete(key); F_STREET.set(key, c); return c; }
+  const k = F.d > 1 ? 2 : 1, size = 512 * k, S = dark ? F_SKIN.dark : F_SKIN.light, P = b.t.geo.P, sc = size * Math.pow(2, up);
+  c = document.createElement("canvas"); c.width = c.height = size;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  g.fillStyle = S.land; g.fillRect(0, 0, size, size);
+  g.setTransform(sc, 0, 0, sc, -px * size, -py * size);
+  const w = v => v * k / sc, fillP = n => { if (P[n]) { g.fillStyle = S[n]; g.fill(P[n]); } };
+  const line = (n, width, color, dash) => { if (!P[n]) return; g.lineWidth = w(width); g.strokeStyle = color; g.setLineDash(dash ? dash.map(w) : []); g.stroke(P[n]); };
+  for (const n of ["grass", "wood", "wet", "water", "bld"]) fillP(n);
+  g.lineJoin = "round"; g.lineCap = "round";
+  // how wide a road is drawn grows as you get closer
+  const q = Math.max(0.35, Math.min(1.5, Math.pow(1.35, z - 14)));
+  line("stream", 2 * q, S.water);
+  g.lineCap = "butt"; line("line", 1.2, S.line, [8, 5]);
+  if (z >= 13) line("path", 1.7, S.path, [5, 3]);
+  line("rail", 2.2, S.rail, [9, 4]);
+  g.lineCap = "round";
+  for (const [n, v] of [["minor", 4.5], ["major", 8], ["big", 11]]) line(n, v * q + 2, S.edge);
+  for (const [n, v] of [["minor", 4.5], ["major", 8], ["big", 11]]) line(n, v * q, n === "minor" ? S.minor : S.major);
+  F_STREET.set(key, c);
+  return c;
+}
+
+// ---- drawing
+let fCol = null;
+function fTheme() { fCol = null; F_STREET.clear(); if (F.on) fDrawSoon(); }
+function fColors() {
+  const cs = getComputedStyle(document.documentElement);
+  return {ink: tok(cs, "ink"), paper: tok(cs, "paper"), rule: tok(cs, "rule"), slate: tok(cs, "slate"), dark: cs.colorScheme.trim() === "dark"};
+}
+// words on the map: upright, with a halo of the page's own paper
+function fWords(g, C, t, x, y, font, color) {
+  g.font = font; g.lineJoin = "round"; g.strokeStyle = C.paper; g.lineWidth = 4.5; g.strokeText(t, x, y);
+  g.fillStyle = color || C.ink; g.fillText(t, x, y);
+}
+function fDraw() {
+  if (!F.w || !F.o) return;
+  const g = fg, C = fCol || (fCol = fColors()), d = F.d;
+  g.setTransform(d, 0, 0, d, 0, 0);
+  g.fillStyle = C.paper; g.fillRect(0, 0, F.w, F.h);
+  fDrawGrid(g, C);
+  const id = fLayer(), sum = fDrawTiles(g, C, C.dark);
+  fTrim();
+  const bare = id !== "default" && sum.want > 0 && !sum.got && !sum.waiting || (id !== "default" && !!F.maps && !sum.want);
+  if (bare !== F.bare && !(sum.waiting && !sum.got)) { F.bare = bare; F.layer = F.layer || id; fRender(); }
+  const at = $("fAttr"); at.hidden = !F.by; setText(at, F.by);
+  if (!F.pre) fDrawSearch(g, C, d); else fDrawSquare(g, C);
+  $("fNeedle").setAttribute("transform", "rotate(" + (-V.rot).toFixed(1) + ")");
+}
+function fDrawSearch(g, C, d) {
+  const solid = {stroke: (p, w, col) => { g.lineWidth = w / V.s; g.strokeStyle = col; g.stroke(p); }};
+  g.save(); fTransform(g, d); g.lineJoin = "round"; g.lineCap = "round";
+  if (F.area) {
+    g.fillStyle = F_ORANGE;
+    g.globalAlpha = 0.2; g.fill(F.area.outline, "evenodd");
+    g.globalAlpha = 0.32; g.fill(F.area.core, "evenodd");
+    g.globalAlpha = 1; solid.stroke(F.area.outline, 7, F_WHITE); solid.stroke(F.area.outline, 3.5, F_ORANGE);
+  }
+  if (F.path) { solid.stroke(F.path, 7, F_WHITE); solid.stroke(F.path, 4, F_TRACK); }
+  g.restore();
+  g.textAlign = "center"; g.textBaseline = "alphabetic";
+  // what the words must keep clear of: the buttons over the map, then each other
+  const busy = ["fLay", "fNorth", "fZoom", "fNotes", "fFollow"].map($).map(e => { const r = e.getBoundingClientRect(), m = fMapEl.getBoundingClientRect(); return [r.left - m.left - 4, r.top - m.top - 4, r.right - m.left + 4, r.bottom - m.top + 4]; }).filter(b => b[2] - b[0] > 9);
+  const room = (x, y, w, h) => { const b = [x - w / 2, y - h, x + w / 2, y + 4]; return b[0] > 2 && b[2] < F.w - 2 && b[1] > 2 && b[3] < F.h - 2 && !busy.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]) ? b : null; };
+  const me = F.me && fScreen(V.mx, V.my);
+  if (me) {
+    const youBox = [me[0] - 24, me[1] - 26, me[0] + 24, me[1] + 36]; busy.push(youBox);
+    const k = V.s / FT / fTrue(V.my), max = Math.max(...[[0, 0], [F.w, 0], [0, F.h], [F.w, F.h]].map(p => Math.hypot(p[0] - me[0], p[1] - me[1])));
+    const font = "700 15px " + FONT_TEXT;
+    for (const [ft, name] of fRings(k, max)) {
+      const r = ft * k;
+      g.beginPath(); g.arc(me[0], me[1], r, 0, 7);
+      g.setLineDash([]); g.strokeStyle = C.paper; g.globalAlpha = 0.6; g.lineWidth = 4; g.stroke();
+      g.setLineDash([4, 5]); g.strokeStyle = C.ink; g.globalAlpha = 0.9; g.lineWidth = 1.5; g.stroke();
+      g.setLineDash([]); g.globalAlpha = 1;
+      g.font = font; const w = g.measureText(name).width + 6;
+      for (const a of [0, -24, 24, -48, 48, -80, 80, -115, 115, -150, 150, 180]) {
+        const x = me[0] + r * Math.sin(a * Math.PI / 180), y = me[1] - r * Math.cos(a * Math.PI / 180) + (a ? 5 : -5), b = room(x, y, w, 15);
+        if (b) { busy.push(b); fWords(g, C, name, x, y, font); break; }
+      }
+    }
+  }
+  if (F.centre && F.area) {
+    const c = fScreen(F.centre[0], F.centre[1]), b = room(c[0], c[1] + 5, 88, 16);
+    if (b) { busy.push(b); fWords(g, C, "Likely area", c[0], c[1] + 5, "700 15px " + FONT_TEXT); }
+  }
+  if (me) {
+    const h = fHeading(), lost = !fHasFix() && F.doc && F.doc.state === "running";
+    g.save(); g.translate(me[0], me[1]);
+    if (h !== null && !lost) {   // an arrow only for a real heading
+      g.rotate((h - V.rot) * Math.PI / 180);
+      g.beginPath(); g.moveTo(0, -27); g.lineTo(10, -9); g.lineTo(-10, -9); g.closePath();
+      g.fillStyle = F_INK; g.strokeStyle = F_WHITE; g.lineWidth = 2; g.stroke(); g.fill();
+    }
+    g.beginPath(); g.arc(0, 0, 10, 0, 7); g.fillStyle = lost ? F_WHITE : F_INK; g.strokeStyle = lost ? F_INK : F_WHITE; g.lineWidth = 3; g.fill(); g.stroke();
+    g.restore();
+    fWords(g, C, lost ? "Last fix" : "You", me[0], me[1] + 31, "700 16px " + FONT_TEXT);
+  }
+  fDrawLabels(g, C, room, busy);
+}
+function fDrawLabels(g, C, room, busy) {
+  if (!F.srcs || !F.srcs.size) return;
+  const all = [], seen = [];
+  for (const q of F.srcs.values()) for (const l of q.geo.labels) {
+    const n = Math.pow(2, q.z), p = fScreen(((q.x + l.x) / n - F.o.x) * F.o.c, ((q.y + l.y) / n - F.o.y) * F.o.c);
+    if (p[0] > 0 && p[0] < F.w && p[1] > 0 && p[1] < F.h) all.push([l, p]);
+  }
+  all.sort((a, b) => a[0].rank - b[0].rank);
+  let n = 0;
+  for (const [l, p] of all) {
+    if (seen.some(s => s[0] === l.text && Math.hypot(s[1] - p[0], s[2] - p[1]) < 260)) continue;
+    const font = l.kind === "place" ? "700 " + (l.rank ? 14 : 17) + "px " + FONT_TEXT : l.kind === "water" ? "italic 400 14px " + FONT_TEXT : "400 13px " + FONT_TEXT;
+    g.font = font;
+    const b = room(p[0], p[1] + 5, g.measureText(l.text).width + 8, 15);
+    if (!b) continue;
+    busy.push(b); seen.push([l.text, p[0], p[1]]);
+    fWords(g, C, l.text, p[0], p[1] + 5, font, l.kind === "road" ? C.slate : C.ink);
+    if (++n >= 22) break;
+  }
+}
+
+// ---- Preload maps: the square in the middle of the map is what's downloaded
+const F_MILES = [2, 4, 6, 10, 20, 40];
+let fMi = 2, fEstTimer = 0, fEstN = 0;
+const fPick = {street: true, terrain: true, satellite: true};
+function fKm() { return F_MILES[fMi] * 1.609344; }
+function fSquare() { return fKm() * 1000 / fTrue(V.y) * V.s; }
+function fDrawSquare(g, C) {
+  const s = fSquare(), x = F.w / 2 - s / 2, y = F.h / 2 - s / 2;
+  g.fillStyle = C.dark ? "rgba(0,0,0,.5)" : "rgba(21,25,31,.34)";
+  g.beginPath(); g.rect(0, 0, F.w, F.h); g.rect(x, y, s, s); g.fill("evenodd");
+  g.strokeStyle = C.paper; g.lineWidth = 6; g.strokeRect(x, y, s, s); g.strokeStyle = C.ink; g.lineWidth = 2.5; g.strokeRect(x, y, s, s);
+  if (F.me) {
+    const p = fScreen(F.me[0], F.me[1]);
+    g.beginPath(); g.arc(p[0], p[1], 8, 0, 7); g.fillStyle = F_INK; g.strokeStyle = F_WHITE; g.lineWidth = 3; g.fill(); g.stroke();
+    g.textAlign = "center"; fWords(g, C, "You", p[0], p[1] + 27, "700 15px " + FONT_TEXT);
+  }
+}
+function fPreload(on) {
+  if (on === F.pre) return;
+  F.pre = on; F.follow = true; F.drawn = false; F.preMsg = "";
+  $("find").classList.toggle("pre", on);
+  if (F.on) {
+    fSize();
+    if (on) {
+      const c = F.me || F.centre || [V.x, V.y]; T.x = c[0]; T.y = c[1]; T.rot = 0; V.y = T.y; fSizeSquare(); fMaps(); fEstimate();
+      if (!$("fName").value) $("fName").value = fNewName();
+    }
+    fRender(); fRenderPre();
+    if (!on) fAim();
+    window.scrollTo(0, 0); $("fRest").scrollTop = 0;
+  }
+}
+function fNewName() { const a = F.maps ? F.maps.areas : []; let i = a.length + 1; while (a.some(x => x.name === "Area " + i)) i++; return "Area " + i; }
+function fSizeSquare() { T.x = T.x || 0; T.s = 0.74 * Math.min(F.w, F.h) / (fKm() * 1000 / fTrue(T.y)); fGo(true); }
+function fWant() { return ["street", "terrain", "satellite"].filter(k => fPick[k]); }
+function fPreBody() { const c = fLatLon(V.x, V.y); return {action: "preload", name: $("fName").value.trim() || fNewName(), center: [+c[0].toFixed(6), +c[1].toFixed(6)], km: +fKm().toFixed(3), layers: fWant()}; }
+function fEstimate() {
+  clearTimeout(fEstTimer);
+  const n = ++fEstN; F.est = "";
+  fRenderPre();
+  if (!F.pre || !fWant().length) return;
+  fEstTimer = setTimeout(async () => {
+    let t = "Size not known";
+    try { const r = await api(API + "/maps", Object.assign(fPreBody(), {estimate: true}), 15000); if (r.ok && r.doc && num(r.doc.bytes)) t = "About " + fBytes(r.doc.bytes); else if (r.doc && r.doc.error) t = String(r.doc.error).slice(0, 120); } catch (e) { t = "Could not reach rxd"; }
+    if (n === fEstN) { F.est = t; fRenderPre(); }
+  }, 500);
+}
+async function fMapsPost(body, done) {
+  F.preMsg = "";
+  try {
+    const r = await api(API + "/maps", body, 15000);
+    if (r.ok) { if (r.doc && Array.isArray(r.doc.layers)) fMapsApply(r.doc); if (done) F.preMsg = done; } else F.preMsg = "✕ rxd refused: " + ((r.doc && r.doc.error) || "HTTP " + r.status);
+  } catch (e) { F.preMsg = "✕ Could not reach rxd. Nothing was changed."; }
+  fRenderPre(); fMaps();
+}
+function fRenderPre() {
+  if (!F.pre) return;
+  const job = F.maps && F.maps.job, live = !!job && !job.error, box = $("fPreL");
+  setText($("fKm"), F_MILES[fMi] + " × " + F_MILES[fMi] + " mi");
+  $("fKmDn").disabled = !fMi; $("fKmUp").disabled = fMi === F_MILES.length - 1;
+  if (!box.children.length) for (const id of ["street", "terrain", "satellite"]) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "btn"; b.dataset.l = id; b.onclick = () => { fPick[id] = !fPick[id]; fEstimate(); };
+    box.appendChild(b);
+  }
+  for (const b of box.children) { const on = fPick[b.dataset.l]; b.setAttribute("aria-pressed", String(on)); setText(b, (on ? "✓ " : "") + fLayerName(b.dataset.l)); }
+  $("fDown").disabled = live || !fWant().length;
+  setText($("fEst"), live ? "One download at a time" : !fWant().length ? "Pick a layer" : F.est || "Working out the size");
+  $("fJob").hidden = !live;
+  if (live) {
+    const pc = job.total > 0 ? Math.max(0, Math.min(100, Math.floor(job.done / job.total * 100))) : 0;
+    setText($("fJobT"), "Downloading " + job.name + ": " + pc + " %"); $("fJobB").setAttribute("aria-valuenow", String(pc)); $("fJobB").firstChild.style.width = pc + "%";
+  }
+  const msg = F.preMsg || (job && job.error ? "✕ " + job.name + " stopped: " + job.error : "");
+  setText($("fPreMsg"), msg); $("fPreMsg").hidden = !msg;
+  const areas = F.maps ? F.maps.areas : [], key = JSON.stringify([areas, F.del]), list = $("fAreas");
+  if (list.dataset.key === key) return;
+  list.dataset.key = key; list.textContent = "";
+  if (!areas.length) { const p = document.createElement("p"); p.className = "row note"; p.style.margin = "0"; p.textContent = "Nothing yet."; list.appendChild(p); }
+  for (const a of areas) {
+    const row = document.createElement("div"), t = document.createElement("span"), n = document.createElement("b"), s = document.createElement("span"), sure = F.del === a.name;
+    row.className = "row"; n.textContent = String(a.name); s.className = "sub";
+    s.textContent = " " + (Array.isArray(a.layers) ? a.layers.map(l => fLayerName(String(l))).join(", ") : "") + (num(a.bytes) ? " · " + fBytes(a.bytes) : "");
+    t.append(n, document.createElement("br"), s); row.appendChild(t);
+    const btn = (words, fn, pri) => { const b = document.createElement("button"); b.type = "button"; b.className = "btn" + (pri ? " pri" : ""); b.textContent = words; b.onclick = fn; row.appendChild(b); return b; };
+    if (sure) {
+      btn("Delete it", () => { F.del = null; fMapsPost({action: "delete", name: a.name}, "✓ Deleted " + a.name + "."); });
+      btn("Keep it", () => { F.del = null; fRenderPre(); }, true).focus();
+    } else btn("Delete", () => { F.del = a.name; fRenderPre(); }).setAttribute("aria-label", "Delete " + a.name);
+    list.appendChild(row);
+  }
+}
+
+// ---- hands on the map: drag, pinch, wheel or keys; Follow me takes it back
+const fp = new Map();
+let fPinch = null;
+function fFree() { if (F.anim) { F.anim = null; Object.assign(V, {mx: T.mx, my: T.my}); } if (F.follow) { F.follow = false; fRender(); } }
+function fMoved() { T.x = V.x; T.y = V.y; T.s = V.s; T.rot = V.rot; fDrawSoon(); if (F.pre) fEstimate(); }
+function fPan(dx, dy) {
+  fFree();
+  const a = V.rot * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  V.x -= (dx * c - dy * s) / V.s; V.y -= (dx * s + dy * c) / V.s;
+  fMoved();
+}
+function fZoomAt(f, sx, sy) {
+  fFree();
+  const p = fUnscreen(sx, sy);
+  V.s = Math.max(5e-6, Math.min(4, V.s * f));
+  const q = fUnscreen(sx, sy);
+  V.x += p[0] - q[0]; V.y += p[1] - q[1];
+  fMoved();
+}
+function fRel(e) { const r = fCan.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+fCan.addEventListener("pointerdown", e => { try { fCan.setPointerCapture(e.pointerId); } catch (err) {} fp.set(e.pointerId, fRel(e)); fPinch = null; });
+fCan.addEventListener("pointermove", e => {
+  const was = fp.get(e.pointerId); if (!was) return;
+  const p = fRel(e);
+  if (fp.size === 1) {
+    if (F.follow && !fp.moved && Math.hypot(p[0] - was[0], p[1] - was[1]) < 6) return;   // a tap isn't a drag
+    fp.moved = true; fp.set(e.pointerId, p); fPan(p[0] - was[0], p[1] - was[1]);
+  } else if (fp.size === 2) {
+    fp.set(e.pointerId, p);
+    const [a, b] = [...fp.values()], mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], dist = Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1]));
+    if (fPinch) { fPan(mid[0] - fPinch.mid[0], mid[1] - fPinch.mid[1]); fZoomAt(dist / fPinch.dist, mid[0], mid[1]); }
+    fPinch = {mid: mid, dist: dist}; fp.moved = true;
+  }
+});
+for (const ev of ["pointerup", "pointercancel"]) fCan.addEventListener(ev, e => { fp.delete(e.pointerId); fPinch = null; if (!fp.size) fp.moved = false; });
+fCan.addEventListener("wheel", e => { e.preventDefault(); const p = fRel(e); fZoomAt(Math.pow(2, -e.deltaY / (e.deltaMode ? 3 : 300)), p[0], p[1]); }, {passive: false});
+fCan.addEventListener("dblclick", e => { const p = fRel(e); fZoomAt(2, p[0], p[1]); });
+fCan.addEventListener("keydown", e => {
+  const k = {ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60]}[e.key], q = fAnchor();
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  if (k) fPan(k[0], k[1]); else if (e.key === "+" || e.key === "=") fZoomAt(1.5, q[0], q[1]); else if (e.key === "-") fZoomAt(1 / 1.5, q[0], q[1]);
+  else if (e.key === "f" || e.key === "F") fFollowMe(); else return;
+  e.preventDefault();
+});
+function fFollowMe() { if (F.pre) return; F.follow = true; fAim(); fRender(); }
+$("fFollow").onclick = fFollowMe;
+$("fIn").onclick = () => { const q = fAnchor(); fZoomAt(1.6, q[0], q[1]); };
+$("fOut").onclick = () => { const q = fAnchor(); fZoomAt(1 / 1.6, q[0], q[1]); };
+$("fGo").onclick = () => setView("find");
+$("fStart").onclick = () => fAct("start");
+$("fStop").onclick = () => fAct("stop");
+$("fResume").onclick = () => fAct("resume");
+$("fDiscard").onclick = () => { F.sure = true; fRender(); $("fSureNo").focus(); };
+$("fSureNo").onclick = () => { F.sure = false; fRender(); $("fDiscard").focus(); };
+$("fSureYes").onclick = () => fAct("discard");
+$("fGeo").href = API + "/find/export?format=geojson"; $("fGpx").href = API + "/find/export?format=gpx";
+$("fPreGo").onclick = () => fPreload(true);
+$("fPreX").onclick = () => fPreload(false);
+for (const [id, n] of [["fKmDn", -1], ["fKmUp", 1]]) $(id).onclick = () => { fMi = Math.max(0, Math.min(F_MILES.length - 1, fMi + n)); T.x = V.x; T.y = V.y; fSizeSquare(); fEstimate(); };
+$("fDown").onclick = () => { const b = fPreBody(); $("fName").value = ""; fMapsPost(b).then(() => { $("fName").value = fNewName(); }); };
+$("fJobX").onclick = () => fMapsPost({action: "cancel"});
+if (window.ResizeObserver) new ResizeObserver(() => { if (F.on && fSize()) { F.drawn = F.drawn && !F.follow; if (F.pre) fSizeSquare(); else fAim(); fDrawSoon(); } }).observe(fMapEl);
+document.addEventListener("visibilitychange", () => { if (F.on) { if (document.hidden) clearTimeout(F.timer); else { fPoll(); fMaps(); fDrawSoon(); } fCompassUse(); } });
+fRenderLayers();
 
 // ---------------------------------------------------------------- start
 document.addEventListener("visibilitychange", () => {
