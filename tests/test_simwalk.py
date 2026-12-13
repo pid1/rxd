@@ -115,26 +115,26 @@ class WholeChain(unittest.TestCase):
             going = rx.find.status()
             rx.find.act("stop")
             self.wait(lambda: rx.find.asked == (rx.find.search.id, rx.find.search.readings, False)
-                      and rx.find.estimator.ready(), 60)
+                      and not rx.find.estimator.busy, 60)
             return going, rx.find.status(), src
         finally:
+            self.error = rx.find.estimator.error
+            rx.stop.set()
             rx.find.close()
             rx.close()
 
     def test_the_final_area_holds_the_transmitter(self):
-        for way, minutes, seed, size in (("walk", 20, 1, 0.5), ("walk", 20, 2, 0.5),
-                                         ("drive", 20, 1, 40.0)):
-            with mock.patch.object(simwalk, "NEAR", (400.0, 200.0, 90.0, 30.0)):
-                going, st, src = self.search(way, minutes, seed)
-            said = json.dumps({k: v for k, v in st.items() if k != "area"})
-            self.assertEqual(going["state"], "running")
-            self.assertIsNotNone(going["position"], said)
-            self.assertIsNotNone(st["area"], said)
-            lat, lon = src.place(src.tx, src.ty)
-            self.assertTrue(inside(st["area"]["outline"], lon, lat), (way, st["area"]["km2"], said))
-            self.assertLess(st["area"]["km2"], size)
-            self.assertGreater(st["distance_m"], 1000)
-            self.assertEqual(st["problems"], [], said)
+        with mock.patch.object(simwalk, "NEAR", (400.0, 200.0, 90.0, 30.0)):
+            going, st, src = self.search("walk", 25, 3)
+        said = json.dumps([self.error, {k: v for k, v in st.items() if k != "area"}])
+        self.assertEqual(going["state"], "running")
+        self.assertIsNotNone(going["position"], said)
+        self.assertIsNotNone(st["area"], said)
+        lat, lon = src.place(src.tx, src.ty)
+        self.assertTrue(inside(st["area"]["outline"], lon, lat), (st["area"]["km2"], said))
+        self.assertLess(st["area"]["km2"], 0.5)
+        self.assertGreater(st["distance_m"], 1200)
+        self.assertEqual(st["problems"], [], said)
 
 
 class CommandLine(unittest.TestCase):

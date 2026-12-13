@@ -8,6 +8,9 @@
   rxd PROFILE --iq synth      a synthetic signal: noise plus a test tone
                               1500 Hz above the dial, for testing anything
                               but the radio itself
+  rxd PROFILE --iq synth:walk[,seed=N][,pace=N]
+                              a search with no radio and no GPS: a simulated
+                              walk around a hidden transmitter (simwalk.py)
 
 It reads the same profile JSON as `radio`, opens the dongle by serial,
 demodulates one channel (USB, LSB, AM, FM or WFM) and plays it to a
@@ -84,6 +87,7 @@ import hd as hd_mod  # noqa: E402
 import location as location_conf  # noqa: E402
 import find as find_mod  # noqa: E402
 import maps as maps_mod  # noqa: E402
+import simwalk  # noqa: E402
 AUDIO_RATE = 48000
 # A profile's "offset": "auto" (the default) upconverts below
 # upconvert_below_hz when the station has an upconverter (station.json), since
@@ -4655,7 +4659,8 @@ def parse_args(argv=None):
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version="rxd " + VERSION)
     ap.add_argument("profile")
-    ap.add_argument("--iq", help="cu8 file, - for stdin, or synth (default: the dongle)")
+    ap.add_argument("--iq", help="cu8 file, - for stdin, synth, or synth:walk or synth:drive with "
+                         ",seed=N and ,pace=N (default: the dongle)")
     ap.add_argument("--iq-center", type=float,
                     help="tuner frequency the IQ file was recorded at")
     ap.add_argument("--audio", default="pulse",
@@ -4676,7 +4681,16 @@ def main(argv=None):
         sys.exit("rxd: " + str(e))
     snap = settings.snapshot()
 
-    if a.iq == "synth":
+    walk = None
+    if a.iq and a.iq.startswith("synth:"):
+        # on the dial, where the mode hears it
+        tone = {"USB": 1500, "LSB": -1500}.get(snap["mode"], 0)
+        try:
+            src = walk = simwalk.SimWalk(snap["dial"] + snap["upconverter"] + tone, log=log,
+                                         **simwalk.parse(a.iq))
+        except ValueError as e:
+            sys.exit("rxd: --iq: %s" % e)
+    elif a.iq == "synth":
         src = SynthSource(snap["dial"] + snap["upconverter"] + 1500)
     elif a.iq:
         src = FileSource(a.iq, a.iq_center)
@@ -4700,7 +4714,10 @@ def main(argv=None):
             rx.js8dec = make_js8(settings, p)
     except ValueError as e:
         sys.exit("rxd: " + str(e))
-    start_gps()
+    if walk is not None:
+        location().attach(walk.gps)
+    else:
+        start_gps()
     if not all(station_id()):
         log("no station identity: " + station_missing())
     rx.start()
@@ -4714,7 +4731,9 @@ def main(argv=None):
                                 busy=rx.searching, log=log)
         servers.append(hs)
         rx.bands = make_bands(rx, hs.js8)
+    # a simulated search never takes the place of a real one
     rx.find = find_mod.Finder(rx, location(), log=log,
+                              top=find_mod.search_dir() + "-synth" if walk is not None else None,
                               synced=lambda: clock_status().get("synced") is not False)
     rx.find.recover()       # a search the battery or a crash cut short
     rx.find.start()

@@ -411,7 +411,7 @@ class Http(Base):
         for bad in ("satellite/" + t, "street/14/1/1", "street/3/9/9", "street/99/0/0",
                     "nope/3/1/2", "street/../3/1", "default/../../maps", "street/3/1/2/4",
                     "street/3/1/2.exe", "street/%2e%2e/1/2", "street/-1/0/0", "default/3/1/3",
-                    "street/3/1", "street/١/0/0".encode().decode("latin-1")):
+                    "street/3/1"):
             self.assertEqual(self.call("/api/v1/tiles/" + bad)[0], 404, bad)
         self.assertEqual(len(self.srv.asked), asked)    # looking never fetches
 

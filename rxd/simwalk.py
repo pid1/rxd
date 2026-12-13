@@ -91,6 +91,10 @@ class SimWalk:
         self.tone_rf, self.pace = float(tone_rf), pace
         self.way = WAYS[way]
         rng = self.rng = np.random.default_rng([seed, way == "drive"])
+        # the place, the walk and the transmitter are the seed's; the noise and
+        # the GPS's errors also depend on how long rxd ran before the search
+        self.rough = np.random.default_rng(seed)
+        self.keying = np.random.default_rng([seed, 2])
         self.noise = (rng.standard_normal(1 << 20) + 1j * rng.standard_normal(1 << 20)) * NOISE
         self.hills = Uneven(rng, SPREAD, self.way["corr"])
         self.flutter = Uneven(rng, FLUTTER, 0.8)
@@ -99,9 +103,9 @@ class SimWalk:
         self.tx, self.ty = out * math.cos(way_out), out * math.sin(way_out)
         self.legs = self.route()
         self.leg, self.pause, self.v = None, 0.0, (0.0, 0.0)
-        self.on, self.turn = True, rng.uniform(60, 180)     # the transmitter, and until when
+        self.on, self.turn = True, self.keying.uniform(60, 180)     # the transmitter, and until when
         self.wander = np.zeros(2)           # the GPS's error, metres
-        self.moving = False
+        self.moving = self.begun = False
         self.center = self.rate = None
         self.gain, self.phase, self.amp = 0.0, 0.0, 0.0
         self.t = self.began = time.time()   # its own time
@@ -170,7 +174,7 @@ class SimWalk:
     def fixes(self):
         """A fix a second, a little wrong and a little late, as a GPS's are."""
         while self.next_fix <= self.t:
-            rng = self.rng
+            rng = self.rough
             self.wander = 0.95 * self.wander + rng.normal(0, 0.6, 2)    # about 2 m
             ve, vn = np.array(self.v) + rng.normal(0, 0.1, 2)
             lat, lon = self.place(self.x + self.wander[0], self.y + self.wander[1])
@@ -202,6 +206,8 @@ class SimWalk:
 
     def set_brief(self, on):
         """A search has started or stopped, and so does the walk."""
+        if on and not self.begun:
+            self.begun, self.since = True, self.t
         self.moving = bool(on)
 
     def wall(self):
@@ -221,15 +227,15 @@ class SimWalk:
         secs = n / self.rate
         self.walk(secs)
         self.began, self.t = self.t, self.t + secs
-        if self.t - self.since > self.turn:
+        if self.begun and self.t - self.since > self.turn:
             self.on, self.since = not self.on, self.t
-            self.turn = self.rng.uniform(60, 180) if self.on else self.rng.uniform(6, 20)
+            self.turn = self.keying.uniform(60, 180) if self.on else self.keying.uniform(6, 20)
         self.fixes()
         was, self.amp = self.amp, self.heard()
         w = 2 * np.pi * (self.tone_rf - self.center) / self.rate
         x = np.linspace(was, self.amp, n) * np.exp(1j * (self.phase + w * np.arange(n)))
         self.phase = (self.phase + w * n) % (2 * np.pi)
-        at = int(self.rng.integers(len(self.noise)))
+        at = int(self.rough.integers(len(self.noise)))
         x = (x + np.take(self.noise, np.arange(at, at + n), mode="wrap")) * 10 ** (self.gain / 20)
         # through its 8-bit converter
         out = np.empty(n, np.complex64)

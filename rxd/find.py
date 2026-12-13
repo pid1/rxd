@@ -826,10 +826,9 @@ class Finder:
         if key == self.asked or not self.estimator.ready():
             return
         doc = s.question(self.here())
-        self.asked = key
-        if doc is None:
-            return
-        self.estimator.ask(doc, lambda out: self.answered(s, out["area"]))
+        if doc is not None:
+            self.estimator.ask(doc, lambda out: self.answered(s, out["area"]))
+        self.asked = key        # only now: asked and not busy means answered
 
     def answered(self, s, area):
         with self.lock:
