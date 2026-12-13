@@ -57,7 +57,7 @@ sudo python3 rxd-$v/install.py --prefix /usr/local --user "$USER"
 
 | Path | What |
 |---|---|
-| `PREFIX/lib/rxd/X.Y.Z-HASH/` | the code: rxd.py, js8.py, callsign_db.py, radio.py, station.py, location.py, hd.py, rxd_tui.py, web/index.html |
+| `PREFIX/lib/rxd/X.Y.Z-HASH/` | the code: rxd.py, js8.py, callsign_db.py, radio.py, station.py, location.py, hd.py, find.py, locate.py, maps.py, simwalk.py, rxd_tui.py, web/index.html |
 | `PREFIX/lib/rxd/current` | a link to the directory above |
 | `PREFIX/bin/rxd`, `radio`, `rxd-tui` | links into `current/` |
 | `PREFIX/share/bash-completion/completions/radio` | tab completion |

@@ -8,6 +8,9 @@
   rxd PROFILE --iq synth      a synthetic signal: noise plus a test tone
                               1500 Hz above the dial, for testing anything
                               but the radio itself
+  rxd PROFILE --iq synth:walk[,seed=N][,pace=N]
+                              a search with no radio and no GPS: a simulated
+                              walk around a hidden transmitter (simwalk.py)
 
 It reads the same profile JSON as `radio`, opens the dongle by serial,
 demodulates one channel (USB, LSB, AM, FM or WFM) and plays it to a
@@ -40,6 +43,7 @@ import argparse
 import collections
 import ctypes
 import ctypes.util
+import gzip
 import json
 import math
 import os
@@ -81,6 +85,9 @@ sys.path.insert(0, HERE)
 import station as station_conf  # noqa: E402
 import hd as hd_mod  # noqa: E402
 import location as location_conf  # noqa: E402
+import find as find_mod  # noqa: E402
+import maps as maps_mod  # noqa: E402
+import simwalk  # noqa: E402
 AUDIO_RATE = 48000
 # A profile's "offset": "auto" (the default) upconverts below
 # upconvert_below_hz when the station has an upconverter (station.json), since
@@ -319,6 +326,16 @@ class Settings:
                 self.squelch = squelch
             self.version += 1
 
+    def set_find_gain(self, db):
+        """The gain a search is using (find.py), whatever gain_auto says."""
+        with self.lock:
+            self.gain_db = float(db)
+
+    def touch(self):
+        """Have the DSP thread look at the settings again."""
+        with self.lock:
+            self.version += 1
+
     def set_auto_gain(self, db):
         """AutoGain's choice, kept unless gain_db was set by hand meanwhile."""
         with self.lock:
@@ -345,6 +362,10 @@ class RtlSource:
     """
 
     ASYNC_BUFS, ASYNC_LEN = 15, 262144
+    # During a search (find.py) a transfer is this long instead, so samples
+    # arrive soon after they are received: 16 kB at 240 kS/s. Still about a
+    # second of them in flight.
+    BRIEF_S, BRIEF_BUFS = 0.034, 30
     PENDING_S = 2.0   # bytes waiting for read_raw beyond this: drop the oldest
 
     def __init__(self, serial):
@@ -391,13 +412,21 @@ class RtlSource:
         self.cond = threading.Condition()
         self.pending = bytearray()
         self.streaming = None      # the async thread, while it runs
+        self.halted = True         # no stream because none was wanted, not because it failed
+        self.brief = False         # short transfers, during a search
+        self.total = 0             # samples received, ever
+        self.read_at = 0           # the number of the first sample read last
+        self.timing = find_mod.SampleClock(1)
         self.overruns = 0          # times read_raw fell PENDING_S behind and lost the oldest
         self._cb = _ASYNC_CB(self._on_data)  # kept: librtlsdr calls it from its thread
 
     def _on_data(self, buf, n, _ctx):
+        now = time.monotonic()
         data = ctypes.string_at(buf, n)
         with self.cond:
             self.pending += data
+            self.total += n // 2
+            self.timing.add(self.total, now)
             limit = int(2 * (self.rate or 2.4e6) * self.PENDING_S)
             if len(self.pending) > limit:
                 del self.pending[:len(self.pending) - limit]
@@ -406,8 +435,8 @@ class RtlSource:
 
     def _stream(self):
         try:
-            r = self.lib.rtlsdr_read_async(self.dev, self._cb, None, self.ASYNC_BUFS,
-                                           self.ASYNC_LEN)
+            bufs, length = self.transfers()
+            r = self.lib.rtlsdr_read_async(self.dev, self._cb, None, bufs, length)
             if r != 0:
                 log("rtlsdr_read_async returned %d" % r)
         finally:
@@ -415,16 +444,41 @@ class RtlSource:
                 self.streaming = None
                 self.cond.notify_all()
 
+    def transfers(self):
+        """(how many USB transfers in flight, bytes in each)."""
+        if not self.brief:
+            return self.ASYNC_BUFS, self.ASYNC_LEN
+        return self.BRIEF_BUFS, max(1, int(round(2 * (self.rate or 240000) * self.BRIEF_S /
+                                                 16384))) * 16384
+
+    def set_brief(self, on):
+        """Short transfers on or off. Streaming restarts if that's a change."""
+        with self.lock:
+            if on != self.brief and self.dev is not None:
+                self._stop_stream()
+                self.brief = on
+
+    def read_time(self):
+        """When the first sample of the last read was received (time.monotonic's)."""
+        with self.cond:
+            return self.timing.time_of(self.read_at)
+
     def _start_stream(self):
         with self.cond:
             if self.streaming is None and self.dev is not None:
+                self.halted = False
                 self.pending = bytearray()
+                self.timing.reset(self.rate or 2.4e6)
                 self.lib.rtlsdr_reset_buffer(self.dev)
                 self.streaming = threading.Thread(target=self._stream, name="rtlsdr", daemon=True)
                 self.streaming.start()
 
     def _stop_stream(self):
-        t = self.streaming
+        # halted first: a read waiting for samples then waits for the stream
+        # to start again, rather than taking this for the dongle failing.
+        with self.cond:
+            self.halted = True
+            t = self.streaming
         if t is not None:
             self.lib.rtlsdr_cancel_async(self.dev)
             t.join(timeout=3)
@@ -483,27 +537,41 @@ class RtlSource:
             r = self.lib.rtlsdr_read_sync(self.dev, buf, 2 * n, ctypes.byref(got))
         if r != 0:
             raise IOError("rtlsdr_read_sync returned %d" % r)
+        with self.cond:
+            if self.timing.rate != self.rate:
+                self.timing.reset(self.rate)
+            self.read_at = self.total
+            self.total += got.value // 2
+            self.timing.add(self.total, time.monotonic())
         return np.frombuffer(buf, np.uint8, got.value)
 
     def _read_async(self, n):
         want = 2 * n
-        if self.streaming is None:
-            if self.dev is None:
-                raise EOFError("closed")
-            self._start_stream()
-        with self.cond:
-            deadline = time.monotonic() + 5.0
-            while len(self.pending) < want:
+        deadline = time.monotonic() + 5.0
+        while True:
+            if self.streaming is None:
+                # The lock: a rate change or a search starting may have stopped
+                # the stream, and must finish before it starts again.
+                with self.lock:
+                    if self.dev is None:
+                        raise EOFError("closed")
+                    self._start_stream()
+            with self.cond:
+                while len(self.pending) < want and self.streaming is not None:
+                    if self.dev is None:
+                        raise EOFError("closed")
+                    if time.monotonic() > deadline:
+                        raise IOError("no samples from the dongle for 5 s")
+                    self.cond.wait(0.5)
+                if len(self.pending) >= want:
+                    self.read_at = self.total - len(self.pending) // 2
+                    out = bytes(self.pending[:want])
+                    del self.pending[:want]
+                    return np.frombuffer(out, np.uint8)
                 if self.dev is None:
                     raise EOFError("closed")
-                if self.streaming is None:
+                if not self.halted:
                     raise IOError("the dongle stopped streaming")
-                if time.monotonic() > deadline:
-                    raise IOError("no samples from the dongle for 5 s")
-                self.cond.wait(0.5)
-            out = bytes(self.pending[:want])
-            del self.pending[:want]
-        return np.frombuffer(out, np.uint8)
 
     def close(self):
         # Streaming stopped first, then under the lock: closing the device
@@ -1555,6 +1623,9 @@ class Receiver:
         self.js8dec = None           # a js8.SlotDecoder, for JS8 decoded by rxd
         self.hd = None               # an hd.Hd, on a WFM profile that may play HD Radio
         self.hd_why = None           # why not, when it doesn't
+        self.find = None             # the find.Finder, in a live rxd
+        self.meter = None            # a find.Meter, only while a search is running
+        self.gain_before = None      # (gain_db, gain_auto) to go back to after it
         self.nrsc5 = hd_mod.find_nrsc5  # () -> nrsc5's path or None; tests replace it
 
     def gain_db_for(self, index):
@@ -1591,6 +1662,8 @@ class Receiver:
             return None, "HD Radio is off for this station."
         if not snap["hd_enabled"]:
             return None, "HD Radio is off for this profile."
+        if self.meter is not None:  # nrsc5 needs a core, and a tuning Find can't measure well
+            return None, "HD Radio is off during a search."
         path = self.nrsc5(st.hd["nrsc5"])
         if path is None:
             return None, hd_mod.NOT_INSTALLED
@@ -1655,7 +1728,7 @@ class Receiver:
                     x = self.src.read(self.block_len())
                     if self.chain.hd:
                         raw = complex_to_cu8(x)
-                x = (x, raw)
+                x = (x, raw, self.received_at(len(x)))
             except EOFError:
                 self.q.put(None)
                 return
@@ -1675,13 +1748,78 @@ class Receiver:
             except queue.Full:
                 self.dropped += 1
 
+    # ------------------------------------------------ a search's readings
+
+    def received_at(self, n):
+        """When the n samples just read began, as unix time. Only a search asks."""
+        if self.meter is None:
+            return None
+        wall = getattr(self.src, "read_wall", None)
+        if wall is not None:    # a source with a time of its own (the synthetic walk)
+            return wall()
+        mono = getattr(self.src, "read_time", lambda: None)()
+        now = time.time()
+        if mono is None:
+            return now - n / self.chain.rate
+        return mono + (now - time.monotonic())
+
+    def wall(self):
+        return getattr(self.src, "wall", time.time)()
+
+    def measure(self, on):
+        """Start or stop taking a search's readings (find.py hears each one)."""
+        if on == (self.meter is not None):
+            return
+        if on:
+            with self.s.lock:
+                self.gain_before = (self.s.gain_db, self.s.gain_auto)
+            meter = find_mod.Meter(self.src.gains(), self.gain_before[0])
+            meter.disturbed(self.wall())
+            self.meter = meter
+        else:
+            self.meter = None
+            db, auto = self.gain_before
+            if self.autogain is not None:
+                self.autogain.key = None   # AutoGain settles afresh
+            with self.s.lock:
+                if not auto and not self.s.gain_auto:
+                    self.s.gain_db = db
+        if hasattr(self.src, "set_brief"):
+            self.src.set_brief(on)
+        self.s.touch()      # HD Radio makes way, or may come back
+
+    def searching(self):
+        return self.meter is not None
+
+    def take_reading(self, x, at, snap):
+        """One block's reading, for the search, and the gain it asks for."""
+        meter, sp, rate = self.meter, self.spectrum, self.chain.rate
+        if meter is None or at is None or sp is None:
+            return
+        if self.autogain is not None:
+            self.autogain.key, self.autogain.state = None, "a search sets the gain"
+        c, n, pw = AutoGain.measure(x)
+        clip, rms = c / (2.0 * max(n, 1)), db10(pw / max(n, 1))
+        width = min(snap["bandwidth"], rate) if self.chain.mode != "WFM" else \
+            min(snap["bandwidth"] + 30000.0, 200000.0)   # what its first filter passes
+        r = meter.block(at, n / rate, self.chain.level_db,
+                        find_mod.channel_noise(sp["bins"], rate, width), rms, clip)
+        if r is not None and self.find is not None:
+            self.find.reading(r, snap)
+        new = meter.step(rms, clip, at)
+        if new is not None:
+            self.src.set_gain(new)
+            meter.gain = meter.rule.nearest(new)
+            meter.disturbed(self.wall())
+            self.s.set_find_gain(new)
+
     def dsp(self):
         while not self.stop.is_set():
             x = self.q.get()
             if x is None:
                 self.stop.set()
                 return
-            x, raw = x if isinstance(x, tuple) else (x, None)
+            x, raw, at = x if isinstance(x, tuple) else (x, None, None)
             snap = self.s.snapshot()
             if snap["version"] != self.version:
                 rebuild = (snap["mode"] != self.chain.mode or
@@ -1703,6 +1841,9 @@ class Receiver:
                     snap = self.s.snapshot()
                 self.retune(snap, force=rebuild)
                 self.src.set_gain(snap["gain_db"])  # after a retune, as in start()
+                if self.meter is not None:
+                    self.meter.gain = self.meter.rule.nearest(snap["gain_db"])
+                    self.meter.disturbed(self.wall())
                 self.version = snap["version"]
                 if rebuild:
                     continue  # the block in hand was at the old rate
@@ -1733,11 +1874,13 @@ class Receiver:
                 self.spectrum = self.make_spectrum(x, snap)
                 if self.hd is not None and self.spectrum is not None:
                     self.hd.spectrum(self.spectrum)
+            if self.meter is not None:
+                self.take_reading(x, at, snap)
 
     def auto_gain(self, x, snap):
         """Feed AutoGain a block and make the step it asks for."""
         ag = self.autogain
-        if ag is None:
+        if ag is None or self.meter is not None:  # a search has a gain rule of its own
             return
         if not snap["gain_auto"]:
             ag.key, ag.state = None, "off"
@@ -3759,7 +3902,52 @@ def tile_file(root, path):
     return f, TILE_TYPES[m[4]]
 
 
+# GET /api/v1/tiles/LAYER/Z/X/Y: the layers someone preloaded (maps.py), and
+# "default", the tree above by that name.
+LAYER_PATH = re.compile(r"^/tiles/(default|street|terrain|satellite)/(\d{1,2})/(\d{1,7})/(\d{1,7})"
+                        r"(?:\.(?:png|jpg|jpeg|webp|mvt))?$")
+
+
+def default_layer(root=None):
+    """The default layer, as maps.py describes one."""
+    path, zooms = root or tile_root()
+    return {"available": bool(path), "min": zooms[0] if zooms else None,
+            "max": zooms[-1] if zooms else None}
+
+
+def serve_layer(h, m):
+    layer, (z, x, y) = m[1], (int(v) for v in m.groups()[1:])
+    data = None
+    if layer == "default":
+        root, _ = getattr(h.server, "tile_root", None) or tile_root()
+        for ext in TILE_TYPES:
+            f, _ = tile_file(root, "/tiles/%d/%d/%d.%s" % (z, x, y, ext))
+            if f:
+                with open(f, "rb") as fh:
+                    data = fh.read()
+                break
+    elif getattr(h.server, "maps", None) is not None:
+        data = h.server.maps.tile(layer, z, x, y)
+    if data is None:
+        return h.send(404, {"error": "no such tile"})
+    ctype, packed = maps_mod.kind_of(data)
+    if packed and "gzip" not in h.headers.get("Accept-Encoding", ""):
+        data, packed = gzip.decompress(data), False
+    h.send_response(200)
+    h.send_header("Content-Type", ctype)
+    if packed:
+        h.send_header("Content-Encoding", "gzip")
+    h.send_header("Content-Length", str(len(data)))
+    h.send_header("Vary", "Accept-Encoding")
+    h.send_header("Cache-Control", "max-age=86400")
+    h.end_headers()
+    h.wfile.write(data)
+
+
 def serve_tile(h, path):
+    m = LAYER_PATH.match(path)
+    if m:
+        return serve_layer(h, m)
     root, zooms = getattr(h.server, "tile_root", None) or tile_root()
     if path == "/tiles/info.json":
         return h.send(200, {"available": bool(root), "zooms": zooms,
@@ -4142,10 +4330,14 @@ class Api(BaseHTTPRequestHandler):
             return self.send(200, wspr.since(after))
         if path == "/api/audio":
             return self.audio()
+        if path in ("/api/find", "/api/find/track", "/api/find/export"):
+            return self.find_get(path)
         if path == "/api/bands":
             return self.bands_get()
         if path.startswith("/tiles/"):
             return serve_tile(self, path)
+        if path == "/api/maps":
+            return self.maps_get()
         if path == "/api/stations":
             return serve_stations(self)
         if path in ("/", "/index.html"):
@@ -4207,6 +4399,10 @@ class Api(BaseHTTPRequestHandler):
             return self.switch_confirm()
         if path == "/api/bands":
             return self.bands_post()
+        if path == "/api/find":
+            return self.find_post()
+        if path == "/api/maps":
+            return self.maps_post()
         if path != "/api/tune":
             return self.send(404, {"error": "not found"})
         try:
@@ -4320,6 +4516,105 @@ class Api(BaseHTTPRequestHandler):
             self.server.rx.bands.wake.set()
         self.send(200, self.server.rx.status())
 
+    def small_body(self, known):
+        """The JSON object in the body, with no fields but known. ValueError
+        for anything else, or a body no request of ours could need."""
+        n = int(self.headers.get("Content-Length", 0))
+        if not 0 <= n <= 65536:
+            raise ValueError("the body is too long")
+        doc = json.loads(self.rfile.read(n) or b"{}")
+        if not isinstance(doc, dict):
+            raise ValueError("body must be a JSON object")
+        unknown = set(doc) - set(known)
+        if unknown:
+            raise ValueError("unknown field(s): " + ", ".join(sorted(unknown)))
+        return doc
+
+    # the search for a transmitter (find.py)
+    def find_get(self, path):
+        f = self.server.rx.find
+        if f is None:
+            return self.send(503, {"error": "Find isn't running in this rxd"})
+        if path == "/api/find":
+            return self.send(200, f.status())
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        if path == "/api/find/track":
+            try:
+                after = int(q.get("after", ["0"])[0])
+            except ValueError:
+                return self.send(400, {"error": "after must be a number"})
+            return self.send(200, f.track(after))
+        kind = q.get("format", ["geojson"])[0]
+        if kind not in ("geojson", "gpx"):
+            return self.send(400, {"error": "format must be geojson or gpx"})
+        try:
+            ctype, name, text = f.export(kind)
+        except find_mod.Conflict as e:
+            return self.send(409, {"error": str(e)})
+        body = text.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Disposition", 'attachment; filename="%s"' % name)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def find_post(self):
+        f = self.server.rx.find
+        if f is None:
+            return self.send(503, {"error": "Find isn't running in this rxd"})
+        try:
+            f.act(self.small_body(("action",)).get("action"))
+        except find_mod.Conflict as e:
+            return self.send(409, {"error": str(e)})
+        except (ValueError, TypeError) as e:
+            return self.send(400, {"error": str(e)})
+        except OSError as e:
+            return self.send(503, {"error": "can't save the search: %s" % e})
+        self.send(200, f.status())
+
+    # map layers kept here (maps.py)
+    NO_MAPS = {"error": "this rxd keeps no maps"}
+
+    def maps_get(self):
+        m = getattr(self.server, "maps", None)
+        return self.send(200, m.status()) if m is not None else self.send(503, self.NO_MAPS)
+
+    def maps_post(self):
+        m = getattr(self.server, "maps", None)
+        if m is None:
+            return self.send(503, self.NO_MAPS)
+        try:
+            doc = self.small_body(("action", "name", "center", "km", "layers", "estimate"))
+            action, code = doc.get("action"), 200
+            estimate = doc.get("estimate", False)
+            fields = {"preload": {"name", "center", "km", "layers", "estimate"}, "cancel": set(),
+                      "delete": {"name"}}
+            if not isinstance(action, str) or action not in fields:
+                raise ValueError("action must be preload, cancel or delete")
+            extra = set(doc) - fields[action] - {"action"}
+            if extra:
+                raise ValueError("%s takes no %s" % (action, ", ".join(sorted(extra))))
+            if not isinstance(estimate, bool):
+                raise ValueError("estimate must be true or false")
+            if action == "preload" and estimate:
+                return self.send(200, {"estimate": m.estimate(doc)})
+            if action == "preload":
+                m.preload(doc)
+                code = 202
+            elif action == "cancel":
+                m.cancel()
+            else:
+                m.delete(doc.get("name"))
+        except maps_mod.Conflict as e:
+            return self.send(409, {"error": str(e)})
+        except (ValueError, TypeError) as e:
+            return self.send(400, {"error": str(e)})
+        except OSError as e:
+            return self.send(503, {"error": "can't keep maps here: %s" % e})
+        self.send(code, m.status())
+
     # the band plan (BandPlanner)
     def bands_get(self):
         bp = self.server.rx.bands
@@ -4364,7 +4659,8 @@ def parse_args(argv=None):
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version="rxd " + VERSION)
     ap.add_argument("profile")
-    ap.add_argument("--iq", help="cu8 file, - for stdin, or synth (default: the dongle)")
+    ap.add_argument("--iq", help="cu8 file, - for stdin, synth, or synth:walk or synth:drive with "
+                         ",seed=N and ,pace=N (default: the dongle)")
     ap.add_argument("--iq-center", type=float,
                     help="tuner frequency the IQ file was recorded at")
     ap.add_argument("--audio", default="pulse",
@@ -4385,7 +4681,16 @@ def main(argv=None):
         sys.exit("rxd: " + str(e))
     snap = settings.snapshot()
 
-    if a.iq == "synth":
+    walk = None
+    if a.iq and a.iq.startswith("synth:"):
+        # on the dial, where the mode hears it
+        tone = {"USB": 1500, "LSB": -1500}.get(snap["mode"], 0)
+        try:
+            src = walk = simwalk.SimWalk(snap["dial"] + snap["upconverter"] + tone, log=log,
+                                         **simwalk.parse(a.iq))
+        except ValueError as e:
+            sys.exit("rxd: --iq: %s" % e)
+    elif a.iq == "synth":
         src = SynthSource(snap["dial"] + snap["upconverter"] + 1500)
     elif a.iq:
         src = FileSource(a.iq, a.iq_center)
@@ -4409,7 +4714,10 @@ def main(argv=None):
             rx.js8dec = make_js8(settings, p)
     except ValueError as e:
         sys.exit("rxd: " + str(e))
-    start_gps()
+    if walk is not None:
+        location().attach(walk.gps)
+    else:
+        start_gps()
     if not all(station_id()):
         log("no station identity: " + station_missing())
     rx.start()
@@ -4419,8 +4727,16 @@ def main(argv=None):
         hs.daemon_threads = True
         hs.rx = rx
         hs.js8 = Js8Feed(rx.js8dec.directed_path if rx.js8dec is not None else None)
+        hs.maps = maps_mod.Maps(default=lambda: default_layer(getattr(hs, "tile_root", None)),
+                                busy=rx.searching, log=log)
         servers.append(hs)
         rx.bands = make_bands(rx, hs.js8)
+    # a simulated search never takes the place of a real one
+    rx.find = find_mod.Finder(rx, location(), log=log,
+                              top=find_mod.search_dir() + "-synth" if walk is not None else None,
+                              synced=lambda: clock_status().get("synced") is not False)
+    rx.find.recover()       # a search the battery or a crash cut short
+    rx.find.start()
     for srv in servers:
         threading.Thread(target=srv.serve_forever, daemon=True).start()
 
@@ -4444,6 +4760,8 @@ def main(argv=None):
         rx.stop.set()
     for srv in servers:
         srv.shutdown()
+        srv.maps.close()
+    rx.find.close()
     rx.close()
     src.close()
     sink.close()

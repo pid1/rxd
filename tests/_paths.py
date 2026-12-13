@@ -7,6 +7,12 @@ first.
 import os
 import sys
 
+# One BLAS thread, as rxd itself sets before numpy loads: with a pool of them,
+# OpenBLAS can deadlock a filter when another thread runs a command (it stops
+# its pool around every fork). So import this before numpy.
+for _k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_k, "1")
+
 TESTS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TESTS)
 RXD = os.path.join(ROOT, "rxd")
@@ -31,6 +37,10 @@ os.environ["RXD_GPSD"] = "off"
 # No offline callsign database unless a test makes one: never the machine's own.
 os.environ["RXD_CALLSIGNS"] = os.path.join(TESTS, "fixtures", "no-callsigns.sqlite")
 os.environ["RXD_LOCATION"] = os.path.join(TESTS, "fixtures", "no-location.json")
+# No search of this machine's: they hold precise positions. (Find's tests make
+# their own directory.)
+os.environ["RXD_FIND"] = os.path.join(TESTS, "fixtures", "no-find")
+os.environ["RXD_MAPS"] = os.path.join(TESTS, "fixtures", "no-maps")   # nor its maps
 # The upconverter switch's confirmed position (station.py): none, unless a test
 # confirms one in a file of its own. The boot is a fixed one, so a position a
 # test confirms holds until the test says the machine started again.

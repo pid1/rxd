@@ -9,11 +9,18 @@ _radio() {
     [[ ${COMP_WORDS[1]} == --no-focus ]] && i=2
     names=$(radio --names 2>/dev/null)
     if (( COMP_CWORD == i )); then
-        COMPREPLY=($(compgen -W "$names off resume save reset show help --all --no-focus" -- "$cur"))
+        COMPREPLY=($(compgen -W "$names off resume save reset show help find maps --all --no-focus" -- "$cur"))
         return
     fi
     local cmd=${COMP_WORDS[i]}
     case $cmd in
+        find)
+            (( COMP_CWORD == i + 1 )) && COMPREPLY=($(compgen -W "start stop resume discard export" -- "$cur"))
+            [[ $prev == export ]] && COMPREPLY=($(compgen -f -- "$cur")) ;;
+        maps)
+            (( COMP_CWORD == i + 1 )) && COMPREPLY=($(compgen -W "list add remove cancel" -- "$cur"))
+            (( COMP_CWORD > i + 1 )) && [[ ${COMP_WORDS[i+1]} == add ]] &&
+                COMPREPLY=($(compgen -W "--center --miles --km --layers --estimate" -- "$cur")) ;;
         save|reset|show)
             (( COMP_CWORD == i + 1 )) && COMPREPLY=($(compgen -W "$names" -- "$cur")) ;;
         *)

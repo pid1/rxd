@@ -38,10 +38,11 @@ It is receive only. Nothing in it transmits. It runs on a Raspberry Pi CM4 (it w
 - **Decodes WSPR** with `wsprd` and reports the spots to WSPRnet as your call at your grid. Spots that can't be sent wait for the next slot.
 - **Picks the band itself** on Auto: from the band conditions, the sun at your grid and what it has heard at this hour. Without internet it scans the bands and keeps the counts.
 - **Maps the stations it hears** on offline tiles, with great-circle paths. A station sits at the centre of the grid it sent, or where the offline callsign database places it.
+- **Finds a transmitter.** Tune to it, press start in Find and walk or drive. rxd measures its strength against your GPS track and draws the area it's probably in, which shrinks as you go, over street, terrain or aerial maps you downloaded beforehand. Nothing to point, nothing to press. See [how it works and how far to trust it](docs/reference.md#find).
 - **Sets its own RF gain** from the raw IQ, and cleans up the audio for listening: squelch, hum filter, noise reduction, even loudness and a limiter. The decoders always get the audio untouched.
 - **Plays to your phone.** The web UI streams the audio to the browser (in its Listen and Manual views), and `rxd-tui` plays it on the machine it runs on. Muting the receiver's own speaker never silences the stream.
 - **Switches with one command.** `radio NAME` brings a profile up ready to listen, and each one resumes where you left it.
-- **Takes its grid from a GPS** through gpsd, once the fix is steady, and keeps only the 6-character grid.
+- **Takes its grid from a GPS** through gpsd, once the fix is steady, and keeps only the 6-character grid. Precise positions are kept only for a Find search you start.
 - **Says when the clock is off.** JS8 and WSPR fail silently past about 2 s of error, so rxd shows what chrony says.
 
 | | |
@@ -102,18 +103,18 @@ rxd comes with two **reference clients**. Neither is the only way in.
 - **The web UI** (`clients/web/index.html`), served by rxd at `http://HOST:8073/`. One self-contained page with no external requests, in Light and Dark (Automatic follows the device), two columns on a desktop and a tab bar on a phone. Listen has built-in NOAA weather, GMRS/FRS and CB channels alongside your own stations.
 - **`rxd-tui`** (`clients/tui/rxd_tui.py`), for a terminal, with the same three views. It can play the audio on its own machine.
 
-Everything they do goes through the documented **[HTTP API](docs/API.md)**, version 1, under `/api/v1/`: status, tuning, the spectrum, profiles, JS8 decodes, WSPR spots, the station map, the band plan and the audio stream. Use either client, use any other, or build your own against the API. Both check the API version rxd reports, and say plainly when they reach an rxd they don't understand.
+Everything they do goes through the documented **[HTTP API](docs/API.md)**, version 1, under `/api/v1/`: status, tuning, the spectrum, profiles, JS8 decodes, WSPR spots, the station map, the band plan, Find and the audio stream. Use either client, use any other, or build your own against the API. Both check the API version rxd reports, and say plainly when they reach an rxd they don't understand.
 
 ## Design principles
 
 - **Receive only.** Nothing in rxd transmits.
 - **Decode it yourself.** rxd decodes JS8 with its own decoder, written from the protocol, and WSPR with WSJT-X's `wsprd`. Against JS8Call on the same 17 minutes of 40 m audio, it decoded 92 % of the messages JS8Call did. See [the reference](docs/reference.md#checked-against-js8call-2026-11-06-40-m-7078-mhz).
-- **Works offline.** The map tiles and the callsign database are on disk, and nothing is looked up online while rxd runs. Without internet the band plan scans the bands instead, and unsent WSPR spots wait. The uConsole's provisioning, [pid1/rx](https://github.com/pid1/rx), keeps the release for offline reinstalls.
+- **Works offline.** The map tiles and the callsign database are on disk, and nothing is looked up online while you use them. The maps for Find are downloaded once, when you ask for an area. Without internet the band plan scans the bands instead, and unsent WSPR spots wait. The uConsole's provisioning, [pid1/rx](https://github.com/pid1/rx), keeps the release for offline reinstalls.
 - **Light on a CM4.** Live on 40 m, decoding three JS8 speeds with an earlier build, rxd used 17 % of one core and its JS8 decoder 25 %. JS8Call's decoder used 63 % on the same audio, and SDR++Brown alone about 220 %. Measured on a uConsole's CM4: [JS8](docs/reference.md#cpu-on-the-uconsole), [the DSP](docs/reference.md#measured-on-the-uconsole-cm4-2026-11-05).
 - **An API first.** The web UI and `rxd-tui` are reference clients of a versioned, documented HTTP API. A change that would break a client goes to a new version.
-- **Private by default.** rxd keeps only a 6-character grid from the GPS, never the precise position. The API listens on 127.0.0.1 unless you choose otherwise.
+- **Private by default.** rxd keeps only a 6-character grid from the GPS. The one exception is Find: a search you start records your precise track in a file of its own on this machine, and the API shows it while that search is running or kept. Discarding the search deletes it. The API listens on 127.0.0.1 unless you choose otherwise.
 - **Nothing machine-specific in the code.** Your callsign, hardware and local stations go in one [station file](docs/station.md).
 
 ## License
 
-BSD 3-Clause. Made by Jonathan Roemer. See [LICENSE](LICENSE). The JSC word table the installer fetches is JS8Call's (GPL-3) and is never in this repository. The web UI embeds the Archivo, Atkinson Hyperlegible Next and Atkinson Hyperlegible Mono fonts, under the SIL Open Font License 1.1: see [LICENSES/OFL-1.1.txt](LICENSES/OFL-1.1.txt).
+BSD 3-Clause. Made by Jonathan Roemer. See [LICENSE](LICENSE). Map data for Find: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL), through [Protomaps](https://protomaps.com); USGS The National Map, with USDA's aerial photos. None of it is in this repository. The JSC word table the installer fetches is JS8Call's (GPL-3) and is never in this repository. The web UI embeds the Archivo, Atkinson Hyperlegible Next and Atkinson Hyperlegible Mono fonts, under the SIL Open Font License 1.1: see [LICENSES/OFL-1.1.txt](LICENSES/OFL-1.1.txt).

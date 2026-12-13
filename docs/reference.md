@@ -2,7 +2,7 @@
 
 The details behind the [README](../README.md): who owns what, the layout,
 releases, `radio` and its profiles, the band plan, the JS8 decoder, the DSP,
-the measurements, the station map and the tests. Installing is in
+the measurements, the station map, Find and its maps, and the tests. Installing is in
 [install.md](install.md), the station file in [station.md](station.md) and
 the HTTP API in [API.md](API.md).
 
@@ -49,7 +49,8 @@ when CMD isn't a profile, so a machine can add commands of its own.
 
 ```
 rxd/            the daemon and its modules: rxd.py, js8.py, callsign_db.py,
-                radio.py, station.py, location.py
+                radio.py, station.py, location.py, hd.py; find.py, locate.py,
+                maps.py and simwalk.py, for Find
 clients/web/    the browser UI (one file)
 clients/tui/    rxd-tui
 completions/    radio's bash completion
@@ -216,6 +217,8 @@ rxd js8 --audio stdout | ...  # raw s16le mono 48 kHz
 rxd js8 --iq FILE             # cu8 IQ from a file (or - for stdin), not a dongle
 rxd js8 --iq synth --audio null --http 127.0.0.1:8083
                               # no dongle: noise plus a tone, for testing
+rxd js8 --iq synth:walk --audio null
+                              # no dongle and no GPS: a simulated Find search
 rxd --version
 ```
 
@@ -426,6 +429,106 @@ runs.
   failure keeps the database already there.
 - **`callsign_db.py lookup CALL`** says what it knows.
 
+## Find
+
+Find locates a fixed transmitter by carrying the receiver around. Tune to it,
+start a search, and walk or drive. There is nothing to point and no need to
+stop. From a shell it's `radio find start`, `radio find` (how it's going),
+`radio find stop`, `resume`, `discard` and `radio find export FILE.gpx`.
+
+### How it works
+
+1. **Measuring** (`find.py`). About ten times a second rxd takes the channel's
+   level and subtracts the RF gain, so strengths compare across the whole
+   search. A search sets the gain itself: an overloaded reading is worthless,
+   so it steps down at once and up slowly. The channel's noise is taken from
+   the spectrum beside it, to tell when the target is off the air; those
+   readings count for nothing.
+2. **When and where.** USB transfers are short during a search (34 ms), and a
+   sample's time comes from counting samples, not from when Python saw them.
+   Each reading is placed between the GPS fixes on either side of it.
+3. **The likely area** (`locate.py`, a process of its own at low priority).
+   Strength falls with the log of distance, and terrain and buildings move it
+   about by some unknown amount. Every place the transmitter could be, out to
+   100 km, is scored by how well one that stays put explains all the readings.
+   Its power, how fast strength falls (an exponent of 2 to 4) and how rough the
+   terrain is are averaged over, never guessed. The outline is the smallest
+   area holding 90% of the probability, and the core the same for 50%.
+
+### How far to trust it
+
+Places near each other fade together, so they aren't separate evidence.
+Readings are averaged over cells of ground (20 m on a walk, up to 200 m on a
+drive), and ten cells count as one reading. That makes the area larger than a
+naive one, and is why it can be believed. Simulated searches, 60 to a row,
+over terrain the estimator isn't told about (a 4 or 8 dB spread, varying over
+40 m walking and 200 m driving, or three times that for "long hills"):
+
+| | held the target, all stages | after 2 km or 20 km: middle miss, area | at the end (5 km or 50 km) | held at the end |
+|---|---|---|---|---|
+| Walk, 4 dB | 99% | 378 m, 702 km² | 26 m, 0.021 km² | 97% |
+| Walk, 8 dB | 99% | 493 m, 1590 km² | 93 m, 0.25 km² | 95% |
+| Walk, long hills, 4 dB | 97% | 395 m, 249 km² | 33 m, 0.026 km² | 95% |
+| Walk, long hills, 8 dB | 97% | 565 m, 1040 km² | 148 m, 0.36 km² | 90% |
+| Drive, 4 dB | 98% | 3.4 km, 1480 km² | 231 m, 2.4 km² | 97% |
+| Drive, 8 dB | 100% | 4.9 km, 8220 km² | 691 m, 29 km² | 100% |
+| Drive, long hills, 4 dB | 95% | 4.5 km, 674 km² | 334 m, 2.8 km² | 98% |
+| Drive, long hills, 8 dB | 90% | 6.5 km, 4890 km² | 929 m, 37 km² | 97% |
+
+The weak spot is a drive's first few minutes in rough country: there it held
+the target 82 to 90% of the time, and can settle on a nearby hilltop until more
+readings correct it. `python3 tests/test_locate.py --coverage 60` prints the
+whole table. Real ground has yet to be tried.
+
+What helps: go past the target on more than one side. A straight street leaves
+two answers, one on each side of it, and both are drawn.
+
+What it can't do: follow a transmitter that moves, tell two on one frequency
+apart, or fix a frequency that's busy with others. The RF gain steps are the
+tuner's nominal ones, and are a decibel or so off.
+
+One estimate takes 0.07 s for a 5 km walk and 0.1 s for a 50 km drive on a
+desktop Mac; a CM4 is several times slower. It's asked at most every 5 s, or
+three times as long as the last one took.
+
+### Its file
+
+A search is `~/.local/state/rxd/find/ID.jsonl` (`$RXD_FIND`), written as it
+goes and synced, so a flat battery costs a few seconds. It holds precise
+positions ([station.md](station.md#the-grid-and-the-gps)). Only the current
+search is shown; older files stay until someone deletes them.
+
+### Maps for it
+
+Look at Find's maps before you leave: `radio maps add NAME --center LAT,LON
+--miles N`, or the web UI. `radio maps` lists the areas and `radio maps remove
+NAME` deletes one; `--estimate` says how big one would be.
+
+- **Street** maps are OpenStreetMap's, as vector tiles, cut out of a
+  [Protomaps](https://docs.protomaps.com/basemaps/downloads) daily build with
+  range requests: rxd reads the parts of the archive an area needs, as
+  `pmtiles extract` does. OpenStreetMap's own tile server doesn't allow
+  offline use and is never used.
+- **Terrain** and **satellite** are USGS Topo and USGS Imagery from The
+  National Map, up to zoom 16, US only.
+- **Politely:** one area at a time, at most four requests at once, retries that
+  back off (and wait as long as the server asks), a User-Agent that says what
+  it does and not who for, and a limit of 20000 tiles an area.
+- **Only when asked:** looking at a map never fetches anything, and a download
+  waits while a search runs.
+- **Where:** `~/.local/share/rxd/maps` (`$RXD_MAPS`), a directory an area,
+  named for a hash of its name. A 4 km square of downtown Kansas City with all
+  three layers was 339 tiles, 10.3 MB and 18 s.
+
+### Without a radio
+
+`rxd PROFILE --iq synth:walk --audio null` simulates a search, with a GPS:
+someone walks the streets around a hidden transmitter, in hilly country, from
+when a search starts. `synth:drive` drives. `,seed=N` picks another place and
+walk, and `,pace=14` goes 14 times faster than real life. The transmitter's
+position is logged at the start. Its searches are kept apart from real ones, in
+`~/.local/state/rxd/find-synth`, and its grid is never saved.
+
 ## Tests
 
 ```
@@ -437,7 +540,9 @@ runs them. They cover the DSP (block-invariant filtering, sideband
 rejection, the passband, AM, WFM and AGC), retuning, the HTTP API and its
 versions, profiles and `radio`, the station file, the installer (into a
 temp prefix, offline), the release tarball, the band plan, the map, both
-clients, and the JS8 decoder on synthesized slots (all four speeds, several
+clients, Find (a simulated walk through the whole chain, and how often the
+area holds the target), the map downloads (from a made-up server), and the JS8
+decoder on synthesized slots (all four speeds, several
 SNRs, offsets and times, overlapping signals, noise alone). Real recordings
 hold other stations' callsigns, so they stay out of git:
 `RXD_JS8_REAL=DIR` runs the decoder over a directory of them. Nothing in the

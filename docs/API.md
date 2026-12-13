@@ -39,9 +39,9 @@ UI and `rxd-tui`) do, they do through this API, so any client can do it too.
 | Code | Means | Body |
 |---|---|---|
 | 200 | Done | the result |
-| 202 | Accepted, happening now (a profile switch) | `{"switching": NAME}` |
+| 202 | Accepted, happening now (a profile switch, a map download) | `{"switching": NAME}`; the maps document |
 | 400 | The request is wrong: an unknown field, a value out of range, bad JSON | `{"error": "why"}` |
-| 409 | Not without a person: a profile across the upconverter's switch needs it confirmed; or there's no switch to confirm | `{"error": "why"}` (and `needs`, `position` for a profile) |
+| 409 | Not without a person: a profile across the upconverter's switch needs it confirmed; or there's no switch to confirm. Also an action that doesn't fit what's going on, in Find and the maps | `{"error": "why"}` (and `needs`, `position` for a profile) |
 | 404 | No such endpoint, tile or API version; or no web UI installed | `{"error": "why"}` (and `api_version` for a version) |
 | 429 | Too many audio listeners (4) | `{"error": "4 clients are already listening"}` |
 | 503 | Not available now: no spectrum yet, no band plan, `radio` couldn't be run | `{"error": "why"}` |
@@ -117,10 +117,12 @@ wrong with the file, or with the saved GPS grid). Where `grid` comes from:
 `unavailable`), `reason` (a plain sentence: "GPS position rejected: the
 receiver's NMEA reports a placeholder position; using its binary fix
 instead"), `satellites` (used, or null), `accuracy_m` (whole metres, or null),
-`source` (`ubx`, the receiver's binary fix, or `tpv`, gpsd's NMEA-derived one,
-or null) and `gpsd` (HOST:PORT, or null when off). `fix` with no `gps`
+`source` (`ubx`, the receiver's binary fix, `tpv`, gpsd's NMEA-derived one,
+`synthetic`, under `--iq synth:walk`, or null) and `gpsd` (HOST:PORT, or null when off). `fix` with no `gps`
 `grid_source` means the fix is new: it's used once it holds one grid square
-for 3 minutes. No precise position is ever in the status: only grids.
+for 3 minutes. No precise position is ever in the status: only grids. (Find has
+one, at [its own endpoints](#get-apiv1find), while a search someone started is
+running or kept.)
 
 **`wspr`**: `state` (`waiting`, `recording` or `decoding`), `slot` and
 `decoding` (ISO times), `last` (`{"slot", "spots"}`), `error`, and `report`:
@@ -362,6 +364,139 @@ Offline map tiles (Web Mercator z/x/y; `.png`, `.jpg` or `.webp`), from
 the internet. `404` for a tile that isn't there, or any path outside the tile
 tree. **`GET /api/v1/tiles/info.json`**: `available`, `zooms`, `min`, `max`,
 `attribution`.
+
+## GET /api/v1/find
+
+A search for a fixed transmitter (how it works:
+[reference.md](reference.md#find)). Someone starts it with whatever is tuned,
+then walks or drives; rxd measures and works out where the transmitter
+probably is. Everything is metric. Every key is always there.
+
+```json
+{"state": "running", "id": "20261213T201500Z", "hz": 146520000, "mode": "FM",
+ "started": "2026-12-13T20:15:00Z", "elapsed_s": 1260.3, "distance_m": 1630.2,
+ "readings": 12011, "seq": 540, "resumable": false, "target_on_air": true,
+ "position": {"lat": 39.8421, "lon": -98.5897, "accuracy_m": 4.0, "time": "2026-12-13T20:36:00Z"},
+ "heading": {"deg": 272.5, "source": "gps"},
+ "signal": {"db": -61.1, "trend": "rising", "clipped": false},
+ "area": {"km2": 0.31, "previous_km2": 0.52, "confidence": 0.9,
+          "outline": [[[-98.59, 39.84], [-98.58, 39.84], [-98.58, 39.85], [-98.59, 39.84]]],
+          "core": [[[-98.587, 39.843], [-98.585, 39.843], [-98.585, 39.845], [-98.587, 39.843]]],
+          "center": {"lat": 39.8431, "lon": -98.5861}, "distance_m": 327.4,
+          "bearing_deg": 70.2, "vague": false},
+ "problems": []}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `state` | string | `idle` (no search), `running`, or `stopped` (over, and kept until it's discarded or another starts) |
+| `id` | string or null | The search. A new one means: forget the old track |
+| `hz`, `mode` | number, string | What it searches for. When idle, what's tuned now |
+| `started` | string or null | ISO time |
+| `elapsed_s`, `distance_m` | number | Time spent searching and ground covered, pauses left out |
+| `readings` | number | Measurements taken, about ten a second |
+| `seq` | number | The last point of the track, for `track?after=` |
+| `resumable` | bool | `resume` would work |
+| `target_on_air` | bool or null | Whether it's being heard now; null when there's nothing to say yet, or not running |
+| `position` | object or null | The GPS's last fix, while running; null with none in 10 s |
+| `heading` | object or null | Which way the receiver is *moving*, from the GPS. Null when standing still or when the fixes don't support one. It is never an old one, and never which way the device points |
+| `signal` | object or null | `db`: the strength at the antenna in dBFS, whatever the RF gain, so it compares across the whole search. `trend`: `rising`, `falling`, `steady` or null. `clipped`: too strong to measure even at the lowest gain. Null when the target isn't heard |
+| `area` | object or null | Where the target probably is; null until there's enough to say |
+| `problems` | strings | What to show: no GPS fix, rxd tuned to something else, the clock not set... Empty when all is well |
+
+**`area`**: `outline` holds the target with a probability of `confidence`, and
+`core` with one of 0.5. Each is a list of closed rings of `[lon, lat]`. There
+can be several pieces, and a ring inside another is a hole: fill with the
+even-odd rule. `km2` is the size of the outline's area and `previous_km2` what it was
+about a minute earlier, or null. It usually shrinks; it grows when new readings
+contradict the old. `center` is the middle of the likeliest piece, and
+`distance_m` and `bearing_deg` (from true north) are from the last position to
+it. While `vague` is true they mean nothing yet: don't show them.
+
+## POST /api/v1/find
+
+`{"action": ACTION}`, answered with the document above.
+
+| Action | Does |
+|---|---|
+| `start` | Starts a search on what's tuned now, and puts the band plan on Manual. One that was stopped gives way to it, and its file stays |
+| `stop` | Ends it. The area and the track stay. RF gain goes back to what it was |
+| `resume` | Carries on a stopped one, going back to its frequency and mode if they were changed |
+| `discard` | Deletes the search and its file |
+
+`400` for anything else in the body, `409` when the action doesn't fit the
+state (`{"error": "why"}`), `503` when this rxd has no Find.
+
+A running search is carried on when rxd restarts on the same profile within 12
+hours.
+
+## GET /api/v1/find/track?after=SEQ
+
+`{"id", "seq", "points": [[seq, lat, lon, db, unix_time], ...]}`: the track
+after point SEQ (default 0, all of it), oldest first. `db` is null where the
+target was off the air. At most 5000 points come at once, and `seq` is the last
+in the answer: ask again with it until `points` is empty. Points are a few
+metres or a few seconds apart.
+
+## GET /api/v1/find/export?format=geojson|gpx
+
+The search as a file to keep (`Content-Disposition: attachment`): GeoJSON with
+the track, the readings and the area, or GPX with the track and the likely
+position. It holds precise positions. `409` when there is no search.
+
+## GET /api/v1/maps
+
+The map layers kept on this machine. Nothing is ever fetched by asking for
+them, or for a tile.
+
+```json
+{"layers": [{"id": "default", "name": "Default", "available": true, "format": "png",
+             "min": 1, "max": 6, "attribution": "© OpenStreetMap contributors"},
+            {"id": "street", "name": "Street", "available": true, "format": "mvt",
+             "min": 7, "max": 15, "attribution": "Protomaps © OpenStreetMap contributors"}],
+ "areas": [{"name": "Town", "bbox": [-94.603, 39.082, -94.557, 39.118],
+            "layers": ["street"], "bytes": 3148699, "complete": true}],
+ "job": {"name": "Town", "done": 53, "total": 53, "error": null, "state": "done"}}
+```
+
+- **`layers`** always lists `default` (the tree `GET /api/v1/tiles/Z/X/Y.png`
+  serves), `street`, `terrain` and `satellite`. `min` and `max` are the zooms
+  there are, null when it isn't `available`; between areas there are gaps.
+  `format` is `png`, `jpg` or `mvt`, but go by a tile's `Content-Type`: USGS
+  mixes JPEG and PNG. **Show `attribution` wherever the layer is drawn**: the
+  licences require it.
+- **`areas`**: `bbox` is `[west, south, east, north]`. `complete` false means a
+  download was interrupted: the same `preload` again carries on.
+- **`job`**: the download running, or the last one since rxd started, or null.
+  `state` is `running`, `paused` (a search is running: nothing is downloaded
+  during one), `done`, `failed` (`error` says why) or `cancelled`.
+
+## POST /api/v1/maps
+
+| Body | Does |
+|---|---|
+| `{"action": "preload", "name", "center": [lat, lon], "km", "layers": [...]}` | Downloads a square `km` on a side, in the background: `202` and the document above |
+| the same with `"estimate": true` | Downloads nothing: `{"estimate": {"tiles", "bytes", "layers": {LAYER: {"tiles", "bytes", "min", "max"}}}}`. The bytes are a guess, and cities run over it |
+| `{"action": "cancel"}` | Stops the download, and removes the layers it was adding |
+| `{"action": "delete", "name"}` | Deletes an area |
+
+`name` is 1 to 60 printable characters, whatever the case; `km` is 0.5 to 130;
+`layers` are `street`, `terrain` and `satellite`, the last two in the US only.
+An area can be 20000 tiles at most, and larger ones get less detail: zoom 16 up
+to 16 km, 15 to 32 km, 14 to 64 km, then 13 (streets stop at 15, which clients
+draw larger). Adding layers to an area is a `preload` with the same name and
+place.
+
+`400` for a bad request. `409` while another download or a search is running,
+when the name is another place's, when the disk hasn't room, and for a cancel
+with nothing to cancel.
+
+## GET /api/v1/tiles/LAYER/Z/X/Y
+
+A tile of a layer above (Web Mercator z/x/y), as it was stored; an extension
+(`.png`, `.jpg`, `.mvt`) is allowed and ignored. Street tiles are
+`application/vnd.mapbox-vector-tile` in the Protomaps basemap schema, version
+4, gzipped when the client accepts it. `404` for one that isn't here.
 
 ## GET /
 
