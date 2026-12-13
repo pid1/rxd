@@ -7,7 +7,7 @@
     "kind": "Radio software",
     "tagline": "A whole receive station on one RTL-SDR and a Raspberry Pi",
     "free": true,
-    "intro": "Plug an RTL-SDR into a small Linux computer. rxd tunes it, decodes JS8 and WSPR all day, maps every station it hears on offline tiles, and plays the audio on your phone. It is receive only.",
+    "intro": "Plug an RTL-SDR into a small Linux computer. rxd tunes it, decodes JS8 and WSPR all day, maps every station it hears on offline tiles, plays the audio on your phone, and helps you find where a signal comes from. It is receive only.",
     "status": "stable",
     "repo_url": "https://github.com/pid1/rxd",
     "license": "Open source, BSD 3-Clause",
@@ -16,10 +16,11 @@
     "requirements": [
       "An RTL-SDR receiver. HF needs an upconverter, or a dongle that tunes HF",
       "A Raspberry Pi CM4 or similar, on Linux with systemd and PipeWire or PulseAudio",
-      "Python 3.11 or later, with numpy and scipy"
+      "Python 3.11 or later, with numpy and scipy",
+      "A GPS receiver, read through gpsd, to search for a transmitter"
     ]
   },
-  "updated": "2026-12-03",
+  "updated": "2026-12-13",
   "facts": [
     {
       "icon": "scale",
@@ -42,6 +43,10 @@
     {
       "id": "listen",
       "title": "Listening"
+    },
+    {
+      "id": "find",
+      "title": "Finding a signal"
     },
     {
       "id": "run",
@@ -88,6 +93,43 @@
       "size": "headline",
       "status": "shipped",
       "exhibit": "listen"
+    },
+    {
+      "id": "find",
+      "title": "Find the transmitter",
+      "line": "Tune to a signal, press Start, then walk or drive. rxd maps where a fixed transmitter probably is, and the area narrows as you cover more ground.",
+      "icon": "radar",
+      "section": "find",
+      "size": "headline",
+      "status": "shipped",
+      "exhibit": "find"
+    },
+    {
+      "id": "find-maps",
+      "title": "Maps for places with no signal",
+      "line": "Download street, terrain and satellite maps of an area before you leave. Terrain and satellite cover the US only.",
+      "icon": "layers",
+      "section": "find",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "find-handsfree",
+      "title": "Nothing to aim or press",
+      "line": "Readings are automatic, about ten a second, with the GPS position of each. Leave the receiver in a backpack and watch your phone.",
+      "icon": "route",
+      "section": "find",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "find-export",
+      "title": "Take the search with you",
+      "line": "Save a search as GPX or GeoJSON.",
+      "icon": "download",
+      "section": "find",
+      "size": "detail",
+      "status": "shipped"
     },
     {
       "id": "wspr",
@@ -137,7 +179,7 @@
     {
       "id": "tui",
       "title": "A terminal client",
-      "line": "rxd-tui has the same three views and can play the audio on its own machine.",
+      "line": "rxd-tui has the Digital, Listen and Manual views, and can play the audio on its own machine.",
       "icon": "terminal",
       "section": "run",
       "size": "feature",
@@ -205,6 +247,13 @@
       "src": "assets/listen.png",
       "alt": "The Listen view on the 2 meter calling frequency, with the Listen on this device button and automatic gain",
       "source": "Screenshot in the repo, demo data"
+    },
+    "find": {
+      "type": "image",
+      "src": "assets/find.jpg",
+      "alt": "The Find view on a terrain map: the walked track, the receiver's position with distance rings, and an orange outline around the likely area",
+      "caption": "A simulated walk. The transmitter and the track are made up.",
+      "source": "Screenshot of rxd 0.7.0 on its simulated walk (--iq synth:walk), in rural Kansas, USGS map"
     }
   },
   "steps": [
@@ -236,7 +285,7 @@
       },
       {
         "label": "A release, checked",
-        "code": "v=0.5.0\ncurl -fLO https://github.com/pid1/rxd/releases/download/v$v/rxd-$v.tar.gz\ncurl -fLO https://github.com/pid1/rxd/releases/download/v$v/rxd-$v.tar.gz.sha256\nsha256sum -c rxd-$v.tar.gz.sha256 && tar xzf rxd-$v.tar.gz\nsudo python3 rxd-$v/install.py --prefix /usr/local --user \"$USER\""
+        "code": "v=0.7.0\ncurl -fLO https://github.com/pid1/rxd/releases/download/v$v/rxd-$v.tar.gz\ncurl -fLO https://github.com/pid1/rxd/releases/download/v$v/rxd-$v.tar.gz.sha256\nsha256sum -c rxd-$v.tar.gz.sha256 && tar xzf rxd-$v.tar.gz\nsudo python3 rxd-$v/install.py --prefix /usr/local --user \"$USER\""
       }
     ],
     "after": "Then write your station file and run `radio js8`.",
@@ -255,6 +304,10 @@
     {
       "title": "The clock must be right",
       "line": "JS8 and WSPR need time within about two seconds. Use chrony or a GPS."
+    },
+    {
+      "title": "Finding a transmitter takes ground",
+      "line": "The likely area starts out very wide and narrows after a mile or more of walking. So far it has been tested in simulation only, so treat it as a guide."
     }
   ],
   "assets": {
