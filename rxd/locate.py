@@ -24,7 +24,8 @@ or walking the same street again therefore adds nothing.
 
 Candidates cover everything from beside the track to REACH away, on grids
 that coarsen with distance, so the target is never forced inside a map too
-small for it. The prior gives every doubling of distance the same chance.
+small for it. Beforehand, each doubling of distance is taken as a little less
+likely than the last (seven tenths), so 100 km away is never ruled out.
 Then one finer grid covers just the part that matters.
 """
 import json
@@ -38,10 +39,12 @@ for _var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
 import numpy as np  # noqa: E402
 
 EXPONENTS = np.arange(2.0, 4.01, 0.25)
-DIV = 5.0               # ground cells per independent reading
+DIV = 10.0              # ground cells per independent reading: see docs/reference.md#find
 SPREAD, NU = 6.0, 4.0   # the terrain's prior spread, dB, and how little it's trusted
 REACH = 100e3           # metres: as far as a target is looked for
 GROUND = (20.0, 200.0)  # metres: the ground cell's limits
+FAR = 1.25              # the prior's density falls as distance to the power 2 * FAR
+NEAR = 500.0            # metres about the track where it's flat
 CELL_MIN = 15.0         # metres: the finest candidate cell
 WIDE, FINE = 48, 72     # candidate cells across each coarse grid, and the fine one
 MIN_PLACES = 6          # ground cells before there's an area at all
@@ -118,10 +121,10 @@ def score(gx, gy, cell, b):
 
 
 def prior(gx, gy, mid, near):
-    """Every doubling of the distance from the track, as likely as the next;
-    flat among the places walked."""
+    """Log density before any reading: flat among the places walked, then
+    falling, so a doubling of distance holds 2 ** (2 - 2 * FAR) as much."""
     r2 = (gx - mid[0]) ** 2 + (gy - mid[1]) ** 2
-    return np.where(r2 <= REACH ** 2, -np.log(r2 + near ** 2), -np.inf)
+    return np.where(r2 <= REACH ** 2, -FAR * np.log(r2 + near ** 2), -np.inf)
 
 
 def square(mid, half, n):
@@ -145,7 +148,7 @@ def posterior(b):
     of the target's position: a fine grid over the part that matters."""
     lo, hi = b[:, :2].min(axis=0), b[:, :2].max(axis=0)
     mid, extent = (lo + hi) / 2, float((hi - lo).max())
-    near = extent / 2 + 200.0
+    near = extent / 2 + NEAR
     half, grids, inner = extent / 2 + 400.0, [], 0.0
     while True:
         gx, gy, cell = square(mid, min(half, REACH), WIDE)
@@ -291,9 +294,7 @@ def estimate(points, here=None):
     p = np.exp(z - z.max())
     dx, dy = gx[None, :] - hx, gy[:, None] - hy
     d = np.hypot(dx, dy) + 1e-6
-    ux, uy = float((p * dx / d).sum() / p.sum()), float((p * dy / d).sum() / p.sum())
-    out["agree"] = math.hypot(ux, uy)
-    out["toward"] = (hx + 1000 * ux, hy + 1000 * uy)
+    out["agree"] = float(np.hypot((p * dx / d).sum(), (p * dy / d).sum()) / p.sum())
     return out
 
 
