@@ -1,0 +1,264 @@
+{
+  "schema": "cygnus-project/1",
+  "project": {
+    "slug": "rxd",
+    "name": "rxd",
+    "owner": "pid1",
+    "kind": "Radio software",
+    "tagline": "A whole receive station on one RTL-SDR and a Raspberry Pi",
+    "free": true,
+    "intro": "Plug an RTL-SDR into a small Linux computer. rxd tunes it, decodes JS8 and WSPR all day, maps every station it hears on offline tiles, and plays the audio on your phone. It is receive only.",
+    "status": "stable",
+    "repo_url": "https://github.com/pid1/rxd",
+    "license": "Open source, BSD 3-Clause",
+    "license_url": "https://opensource.org/license/bsd-3-clause",
+    "cost": "Nothing for the software. You supply the RTL-SDR, the computer and an antenna.",
+    "requirements": [
+      "An RTL-SDR receiver. HF needs an upconverter, or a dongle that tunes HF",
+      "A Raspberry Pi CM4 or similar, on Linux with systemd and PipeWire or PulseAudio",
+      "Python 3.11 or later, with numpy and scipy"
+    ]
+  },
+  "updated": "2026-12-03",
+  "facts": [
+    {
+      "icon": "scale",
+      "text": "Open source"
+    },
+    {
+      "icon": "cpu",
+      "text": "Runs on a Raspberry Pi"
+    },
+    {
+      "icon": "ear",
+      "text": "Receive only"
+    }
+  ],
+  "sections": [
+    {
+      "id": "decode",
+      "title": "Decoding"
+    },
+    {
+      "id": "listen",
+      "title": "Listening"
+    },
+    {
+      "id": "run",
+      "title": "Running it"
+    }
+  ],
+  "features": [
+    {
+      "id": "map",
+      "title": "Every station on a map",
+      "line": "Stations you hear on JS8 and WSPR appear with great-circle paths, on tiles stored on disk. No internet needed.",
+      "icon": "map",
+      "section": "decode",
+      "size": "headline",
+      "status": "shipped",
+      "exhibit": "map"
+    },
+    {
+      "id": "js8",
+      "title": "Its own JS8 decoder",
+      "line": "Heartbeats, CQs and messages in all four speeds, decoded by rxd itself. On the same 17 minutes of 40 meters it decoded 92% of the messages JS8Call did.",
+      "icon": "message-square-text",
+      "section": "decode",
+      "size": "headline",
+      "status": "shipped",
+      "exhibit": "js8"
+    },
+    {
+      "id": "autoband",
+      "title": "It picks the band",
+      "line": "On Auto, rxd weighs band conditions, the sun at your grid and what it has heard at this hour, then moves when another band is clearly better.",
+      "icon": "route",
+      "section": "decode",
+      "size": "headline",
+      "status": "shipped",
+      "exhibit": "wspr"
+    },
+    {
+      "id": "phone",
+      "title": "Listen on your phone",
+      "line": "Open the web page on any device on your network and the audio plays there. Weather radio, GMRS and CB channels are built in.",
+      "icon": "smartphone",
+      "section": "listen",
+      "size": "headline",
+      "status": "shipped",
+      "exhibit": "listen"
+    },
+    {
+      "id": "wspr",
+      "title": "WSPR spots, reported",
+      "line": "Decodes WSPR with wsprd and reports the spots to WSPRnet under your call and grid. Unsent spots wait until you're back online.",
+      "icon": "radio-tower",
+      "section": "decode",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "gain",
+      "title": "Sets its own gain",
+      "line": "rxd adjusts the RF gain from the raw signal, and cleans up the audio you hear. The decoders always get it untouched.",
+      "icon": "sliders-horizontal",
+      "section": "listen",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "hdradio",
+      "title": "HD Radio on FM",
+      "line": "With nrsc5 installed, FM broadcast stations switch to HD once it's clean, with the station name and what's playing.",
+      "icon": "audio-lines",
+      "section": "listen",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "api",
+      "title": "An HTTP API first",
+      "line": "The web page and the terminal client both use the same documented, versioned API. Build your own client on it.",
+      "icon": "braces",
+      "section": "run",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "light",
+      "title": "Light on a Pi",
+      "line": "Live on 40 meters, an earlier build used 17% of one CM4 core for the receiver and 25% for its JS8 decoder.",
+      "icon": "gauge",
+      "section": "run",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "tui",
+      "title": "A terminal client",
+      "line": "rxd-tui has the same three views and can play the audio on its own machine.",
+      "icon": "terminal",
+      "section": "run",
+      "size": "feature",
+      "status": "shipped"
+    },
+    {
+      "id": "profiles",
+      "title": "One command to switch",
+      "line": "`radio NAME` brings a profile up, tuned and ready, where you left it.",
+      "icon": "bookmark",
+      "section": "run",
+      "size": "detail",
+      "status": "shipped"
+    },
+    {
+      "id": "gps",
+      "title": "Grid from a GPS",
+      "line": "Takes your grid through gpsd and keeps only six characters, never the precise position.",
+      "icon": "map-pin",
+      "section": "run",
+      "size": "detail",
+      "status": "shipped"
+    },
+    {
+      "id": "clock",
+      "title": "Warns about the clock",
+      "line": "JS8 and WSPR fail silently when the time is off by about two seconds, so rxd shows what chrony says.",
+      "icon": "clock",
+      "section": "run",
+      "size": "detail",
+      "status": "shipped"
+    },
+    {
+      "id": "night",
+      "title": "A red night theme",
+      "line": "The map and the controls in red, for a dark site.",
+      "icon": "moon",
+      "section": "listen",
+      "size": "detail",
+      "status": "shipped"
+    }
+  ],
+  "exhibits": {
+    "map": {
+      "type": "image",
+      "src": "assets/map.jpg",
+      "alt": "rxd's station map: stations across the United States and Ontario joined to the receiver by great-circle paths",
+      "caption": "A demo station. The calls are fictional.",
+      "source": "Screenshot in the repo, demo data"
+    },
+    "js8": {
+      "type": "image",
+      "src": "assets/js8.png",
+      "alt": "A list of JS8 decodes: heartbeats, CQs and directed messages, newest first",
+      "source": "Screenshot in the repo, demo data"
+    },
+    "wspr": {
+      "type": "image",
+      "src": "assets/wspr.png",
+      "alt": "The Digital view on WSPR, with the band plan on Auto holding 20 meters as best by conditions",
+      "source": "Screenshot in the repo, demo data"
+    },
+    "listen": {
+      "type": "image",
+      "src": "assets/listen.png",
+      "alt": "The Listen view on the 2 meter calling frequency, with the Listen on this device button and automatic gain",
+      "source": "Screenshot in the repo, demo data"
+    }
+  },
+  "steps": [
+    {
+      "title": "Start it on WSPR",
+      "line": "Set the band plan to Auto. rxd checks conditions and picks a band."
+    },
+    {
+      "title": "It decodes",
+      "line": "Every two minutes it records a slot, decodes it and reports the spots."
+    },
+    {
+      "title": "It looks again",
+      "line": "Every half hour it scores the bands, and moves if another is clearly better."
+    },
+    {
+      "title": "You tune in",
+      "line": "Open the page on your phone, choose a station and listen."
+    }
+  ],
+  "install": {
+    "heading": "Install rxd",
+    "intro": "On Raspberry Pi OS or Debian. Releases come with a checksum, and the installer is safe to run again.",
+    "button": "Install rxd",
+    "commands": [
+      {
+        "label": "Packages",
+        "code": "sudo apt install python3-numpy python3-scipy \\\n  librtlsdr0 libpulse0 wsjtx chrony"
+      },
+      {
+        "label": "A release, checked",
+        "code": "v=0.5.0\ncurl -fLO https://github.com/pid1/rxd/releases/download/v$v/rxd-$v.tar.gz\ncurl -fLO https://github.com/pid1/rxd/releases/download/v$v/rxd-$v.tar.gz.sha256\nsha256sum -c rxd-$v.tar.gz.sha256 && tar xzf rxd-$v.tar.gz\nsudo python3 rxd-$v/install.py --prefix /usr/local --user \"$USER\""
+      }
+    ],
+    "after": "Then write your station file and run `radio js8`.",
+    "docs_url": "https://github.com/pid1/rxd/blob/main/docs/install.md",
+    "docs_label": "Installation guide"
+  },
+  "limits": [
+    {
+      "title": "One channel at a time",
+      "line": "One dongle hears one slice of spectrum. Auto moves it between bands."
+    },
+    {
+      "title": "No password on the page",
+      "line": "Anyone who can reach it can tune the radio, so keep it on your own network."
+    },
+    {
+      "title": "The clock must be right",
+      "line": "JS8 and WSPR need time within about two seconds. Use chrony or a GPS."
+    }
+  ],
+  "assets": {
+    "mark": "assets/mark.svg",
+    "hero": "assets/hero.svg"
+  }
+}
