@@ -257,6 +257,21 @@ class Find(unittest.TestCase):
             self.assertTrue(all(b - a >= 48 for a, b in zip(radii, radii[1:])), (k, radii))
         self.assertEqual([r[1] for r in self.run_js("fRings(0.12, 700)")], ["1,000 ft", "½ mi", "1 mi"])
 
+    def test_a_vague_area_doesnt_zoom_the_walk_away(self):
+        fit = re.search(r"\nfunction fFit\(rot\) \{.*?\n\}\n", page(), re.S)[0]
+        got = self.run_js("(() => {const F = {w: 390, h: 560, low: 0, me: [0, 0], pts: [[0, 0], [500, 0]], doc: {area: {}},"
+                          " area: {pts: [[-20000, 0], [20000, 0], [0, 20000], [0, -20000]]}};"
+                          " const fAnchor = () => [195, 358];" + fit +
+                          " const out = []; for (const v of [true, false]) { F.doc.area.vague = v; out.push(173 / fFit(0)); }"
+                          " return out;})()")
+        self.assertAlmostEqual(got[0], 1000)        # metres to the side: twice the walk
+        self.assertGreaterEqual(got[1], 20000)      # the whole area
+
+    def test_the_switch_question_leaves_the_map_alone(self):
+        ask = re.search(r"\nfunction renderAsk\(\) \{.*?\n\}\n", page(), re.S)[0]
+        self.assertIn('view === "find" && (F.pre || (!!F.doc && F.doc.state !== "idle"))', ask)
+        self.assertIn('conn === "ok" && !map', ask)
+
     def test_compass_only_when_it_is_absolute(self):
         got = self.run_js("[fCompassDeg({absolute: false, alpha: 270, beta: 20, gamma: 0}, 0),"
                           " fCompassDeg({absolute: true, alpha: null, beta: null, gamma: null}, 0),"

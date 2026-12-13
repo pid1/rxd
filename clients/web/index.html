@@ -2106,7 +2106,7 @@ function renderView() {
   if (v === "listen") { home.appendChild($("sqSl")); home.appendChild($("auSl")); }
   renderProfiles(); renderQual(); renderHead();
   if (v === "manual") requestAnimationFrame(() => { onResize(); pollSpecSoon(); });
-  fSync();
+  fSync(); renderAsk();
 }
 
 let pickKey = "";
@@ -2291,7 +2291,9 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("swConf
 let askOpen = false, askBusy = false;
 function renderAsk() {
   const sw = swPos(), box = $("swAsk");
-  const show = !!sw && conn === "ok" && (sw.position === "unknown" || askOpen);
+  // in Find it's asked before a search; after that the map needs the screen
+  const map = view === "find" && (F.pre || (!!F.doc && F.doc.state !== "idle"));
+  const show = !!sw && conn === "ok" && !map && (sw.position === "unknown" || askOpen);
   box.hidden = !show;
   if (!show) return;
   const below = trim(((st && st.upconvert_below_hz) || 30e6) / 1e6, 3) + " MHz";
@@ -4017,6 +4019,7 @@ function fTick() { clearTimeout(F.tick); if (!F.on) return; if (!document.hidden
 function fHz() { const d = F.doc, hz = d && num(d.hz) && d.hz ? d.hz : st ? st.freq : 0, p = hz ? trim(hz / 1e6, 4) : ""; return p ? (p.indexOf(".") < 0 ? p + ".0" : p) + " MHz" : "the signal"; }
 function fRender() {
   if (!F.on) return;
+  renderAsk();
   const d = F.doc, s = d ? d.state : "", run = s === "running", a = d && d.area, down = F.fails >= 2 || (!d && F.fails > 0);
   const fix = fHasFix(), air = d ? d.target_on_air : null, hdg = fHeading(), sig = d && d.signal;
   $("find").classList.toggle("old", down && !!d);
@@ -4136,6 +4139,13 @@ function fFit(rot) {
       const dx = p[0] - c[0], dy = p[1] - c[1], x = Math.abs(dx * co - dy * si), y = dx * si + dy * co;
       if (x > 1) s = Math.min(s, l / x);
       if (y < -1) s = Math.min(s, t / -y); else if (y > 1) s = Math.min(s, b / y);
+    }
+    // too early to say: the area can be half a state, so show the walk and its
+    // map instead, and let the area run off the edges
+    if (F.doc && F.doc.area && F.doc.area.vague) {
+      let far = 400;
+      for (const p of F.pts) far = Math.max(far, Math.hypot(p[0] - c[0], p[1] - c[1]));
+      s = Math.max(s, l / (far * 2));
     }
     s = Math.max(s, 1e-5);
   }
