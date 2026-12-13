@@ -40,6 +40,7 @@ import argparse
 import collections
 import ctypes
 import ctypes.util
+import gzip
 import json
 import math
 import os
@@ -82,6 +83,7 @@ import station as station_conf  # noqa: E402
 import hd as hd_mod  # noqa: E402
 import location as location_conf  # noqa: E402
 import find as find_mod  # noqa: E402
+import maps as maps_mod  # noqa: E402
 AUDIO_RATE = 48000
 # A profile's "offset": "auto" (the default) upconverts below
 # upconvert_below_hz when the station has an upconverter (station.json), since
@@ -1781,6 +1783,9 @@ class Receiver:
         if hasattr(self.src, "set_brief"):
             self.src.set_brief(on)
         self.s.touch()      # HD Radio makes way, or may come back
+
+    def searching(self):
+        return self.meter is not None
 
     def take_reading(self, x, at, snap):
         """One block's reading, for the search, and the gain it asks for."""
@@ -3893,7 +3898,52 @@ def tile_file(root, path):
     return f, TILE_TYPES[m[4]]
 
 
+# GET /api/v1/tiles/LAYER/Z/X/Y: the layers someone preloaded (maps.py), and
+# "default", the tree above by that name.
+LAYER_PATH = re.compile(r"^/tiles/(default|street|terrain|satellite)/(\d{1,2})/(\d{1,7})/(\d{1,7})"
+                        r"(?:\.(?:png|jpg|jpeg|webp|mvt))?$")
+
+
+def default_layer(root=None):
+    """The default layer, as maps.py describes one."""
+    path, zooms = root or tile_root()
+    return {"available": bool(path), "min": zooms[0] if zooms else None,
+            "max": zooms[-1] if zooms else None}
+
+
+def serve_layer(h, m):
+    layer, (z, x, y) = m[1], (int(v) for v in m.groups()[1:])
+    data = None
+    if layer == "default":
+        root, _ = getattr(h.server, "tile_root", None) or tile_root()
+        for ext in TILE_TYPES:
+            f, _ = tile_file(root, "/tiles/%d/%d/%d.%s" % (z, x, y, ext))
+            if f:
+                with open(f, "rb") as fh:
+                    data = fh.read()
+                break
+    elif getattr(h.server, "maps", None) is not None:
+        data = h.server.maps.tile(layer, z, x, y)
+    if data is None:
+        return h.send(404, {"error": "no such tile"})
+    ctype, packed = maps_mod.kind_of(data)
+    if packed and "gzip" not in h.headers.get("Accept-Encoding", ""):
+        data, packed = gzip.decompress(data), False
+    h.send_response(200)
+    h.send_header("Content-Type", ctype)
+    if packed:
+        h.send_header("Content-Encoding", "gzip")
+    h.send_header("Content-Length", str(len(data)))
+    h.send_header("Vary", "Accept-Encoding")
+    h.send_header("Cache-Control", "max-age=86400")
+    h.end_headers()
+    h.wfile.write(data)
+
+
 def serve_tile(h, path):
+    m = LAYER_PATH.match(path)
+    if m:
+        return serve_layer(h, m)
     root, zooms = getattr(h.server, "tile_root", None) or tile_root()
     if path == "/tiles/info.json":
         return h.send(200, {"available": bool(root), "zooms": zooms,
@@ -4282,6 +4332,8 @@ class Api(BaseHTTPRequestHandler):
             return self.bands_get()
         if path.startswith("/tiles/"):
             return serve_tile(self, path)
+        if path == "/api/maps":
+            return self.maps_get()
         if path == "/api/stations":
             return serve_stations(self)
         if path in ("/", "/index.html"):
@@ -4345,6 +4397,8 @@ class Api(BaseHTTPRequestHandler):
             return self.bands_post()
         if path == "/api/find":
             return self.find_post()
+        if path == "/api/maps":
+            return self.maps_post()
         if path != "/api/tune":
             return self.send(404, {"error": "not found"})
         try:
@@ -4516,6 +4570,47 @@ class Api(BaseHTTPRequestHandler):
             return self.send(503, {"error": "can't save the search: %s" % e})
         self.send(200, f.status())
 
+    # map layers kept here (maps.py)
+    NO_MAPS = {"error": "this rxd keeps no maps"}
+
+    def maps_get(self):
+        m = getattr(self.server, "maps", None)
+        return self.send(200, m.status()) if m is not None else self.send(503, self.NO_MAPS)
+
+    def maps_post(self):
+        m = getattr(self.server, "maps", None)
+        if m is None:
+            return self.send(503, self.NO_MAPS)
+        try:
+            doc = self.small_body(("action", "name", "center", "km", "layers", "estimate"))
+            action, code = doc.get("action"), 200
+            estimate = doc.get("estimate", False)
+            fields = {"preload": {"name", "center", "km", "layers", "estimate"}, "cancel": set(),
+                      "delete": {"name"}}
+            if not isinstance(action, str) or action not in fields:
+                raise ValueError("action must be preload, cancel or delete")
+            extra = set(doc) - fields[action] - {"action"}
+            if extra:
+                raise ValueError("%s takes no %s" % (action, ", ".join(sorted(extra))))
+            if not isinstance(estimate, bool):
+                raise ValueError("estimate must be true or false")
+            if action == "preload" and estimate:
+                return self.send(200, {"estimate": m.estimate(doc)})
+            if action == "preload":
+                m.preload(doc)
+                code = 202
+            elif action == "cancel":
+                m.cancel()
+            else:
+                m.delete(doc.get("name"))
+        except maps_mod.Conflict as e:
+            return self.send(409, {"error": str(e)})
+        except (ValueError, TypeError) as e:
+            return self.send(400, {"error": str(e)})
+        except OSError as e:
+            return self.send(503, {"error": "can't keep maps here: %s" % e})
+        self.send(code, m.status())
+
     # the band plan (BandPlanner)
     def bands_get(self):
         bp = self.server.rx.bands
@@ -4615,6 +4710,8 @@ def main(argv=None):
         hs.daemon_threads = True
         hs.rx = rx
         hs.js8 = Js8Feed(rx.js8dec.directed_path if rx.js8dec is not None else None)
+        hs.maps = maps_mod.Maps(default=lambda: default_layer(getattr(hs, "tile_root", None)),
+                                busy=rx.searching, log=log)
         servers.append(hs)
         rx.bands = make_bands(rx, hs.js8)
     rx.find = find_mod.Finder(rx, location(), log=log,
@@ -4644,6 +4741,7 @@ def main(argv=None):
         rx.stop.set()
     for srv in servers:
         srv.shutdown()
+        srv.maps.close()
     rx.find.close()
     rx.close()
     src.close()

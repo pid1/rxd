@@ -14,6 +14,13 @@
   radio save [NAME]    save rxd's current tuning as NAME (default: active)
   radio reset NAME     forget your saved state for NAME; back to its default
   radio show NAME      print a profile as JSON
+  radio find           Find: how the search for a transmitter is going. Also
+                       radio find start, stop, resume, discard, and
+                       radio find export FILE.gpx (or FILE.geojson)
+  radio maps           the map areas kept on this machine. Also
+                       radio maps add NAME --center LAT,LON --miles N
+                         [--layers street,terrain,satellite] [--estimate]
+                       and radio maps remove NAME
   radio help           this text
   radio CMD ARGS...    run radio-CMD ARGS... when CMD is not a profile and a
                        radio-CMD is on PATH: how a machine adds commands of its
@@ -71,6 +78,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -657,7 +665,165 @@ def extensions():
     return out
 
 
-BUILTINS = ("off", "resume", "save", "reset", "show", "help")
+BUILTINS = ("off", "resume", "save", "reset", "show", "help", "find", "maps")
+
+
+# ------------------------------------------------------------ Find and maps
+
+def rxd_ask(path, doc=None):
+    """rxd's answer to GET path, or to POST path with doc. Dies saying why not."""
+    req = urllib.request.Request(RXD_URL + path, headers={"Content-Type": "application/json"},
+                                 data=None if doc is None else json.dumps(doc).encode())
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            body = r.read()
+    except urllib.error.HTTPError as e:
+        with e:
+            try:
+                why = json.loads(e.read())["error"]
+            except (ValueError, KeyError, TypeError):
+                why = "rxd answered %d" % e.code
+        die(why)
+    except (OSError, ValueError) as e:
+        die("can't reach rxd at %s (%s): start it with radio NAME" % (
+            RXD_URL, getattr(e, "reason", e)))
+    return body
+
+
+def far(m):
+    """A distance as it's said here: feet, then miles."""
+    ft = m * 3.28084
+    return "%d ft" % (round(ft / 10) * 10) if ft < 1000 else "%.1f mi" % (m / 1609.344)
+
+
+def large(km2):
+    acres = km2 * 247.105
+    return "%.2g acres" % acres if acres < 100 else \
+        "%d acres" % round(acres, -1) if acres < 640 else "%.3g square miles" % (km2 / 2.58999)
+
+
+def compass(deg):
+    return ("north", "northeast", "east", "southeast", "south", "southwest", "west",
+            "northwest")[int(deg / 45 + 0.5) % 8]
+
+
+def find_text(d):
+    """GET /api/v1/find, in a few lines."""
+    if d["state"] == "idle":
+        return "No search. 'radio find start' looks for what rxd is tuned to: %.4f MHz %s" % (
+            d["hz"] / 1e6, d["mode"])
+    out = ["Find: %s, %.4f MHz %s" % (d["state"], d["hz"] / 1e6, d["mode"]),
+           "  %d min, %s covered, %d readings" % (d["elapsed_s"] // 60, far(d["distance_m"]),
+                                                  d["readings"])]
+    sig = d["signal"]
+    if d["target_on_air"] is False:
+        out.append("  the target isn't being heard")
+    elif sig:
+        out.append("  strength %.1f dB%s%s" % (sig["db"], ", " + sig["trend"] if sig["trend"] else "",
+                                               ", overloading the receiver" if sig["clipped"] else ""))
+    a = d["area"]
+    if a is None:
+        out.append("  no likely area yet: keep moving")
+    else:
+        out.append("  90%% likely area: %s%s" % (large(a["km2"]), "" if a["vague"] else
+                                                 ", its middle %s to the %s" % (
+                                                     far(a["distance_m"]), compass(a["bearing_deg"]))))
+    return "\n".join(out + ["  ! " + p for p in d["problems"]])
+
+
+def find_cmd(args):
+    cmd = args[0] if args else "status"
+    if cmd == "status" and len(args) <= 1:
+        print(find_text(json.loads(rxd_ask("/api/v1/find"))))
+    elif cmd in ("start", "stop", "resume", "discard") and len(args) == 1:
+        print(find_text(json.loads(rxd_ask("/api/v1/find", {"action": cmd}))))
+    elif cmd == "export" and len(args) == 2:
+        kind = os.path.splitext(args[1])[1].lstrip(".").lower()
+        if kind not in ("gpx", "geojson"):
+            die("name the file FILE.gpx or FILE.geojson")
+        body = rxd_ask("/api/v1/find/export?format=" + kind)
+        with open(os.open(args[1], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as fh:
+            fh.write(body)
+        print("wrote %s: it holds precise positions" % args[1])
+    else:
+        die("usage: radio find [start|stop|resume|discard|export FILE.gpx]")
+
+
+def maps_text(d):
+    out = []
+    for a in d["areas"]:
+        w, s, e, n = a["bbox"]
+        out.append("%-20s %s  %d MB  around %.4f,%.4f%s" % (
+            a["name"], ", ".join(a["layers"]), round(a["bytes"] / 1e6), (s + n) / 2, (w + e) / 2,
+            "" if a.get("complete", True) else "  (not finished: add it again to carry on)"))
+    if not out:
+        out.append("No map areas yet. 'radio maps add NAME --center LAT,LON --miles N' downloads one.")
+    j = d["job"]
+    if j and j["state"] != "done":
+        out.append("%s: %s, %d of %d tiles%s" % (j["name"], j["state"], j["done"], j["total"],
+                                                 ": " + j["error"] if j["error"] else ""))
+    return "\n".join(out)
+
+
+def maps_cmd(args):
+    ap = argparse.ArgumentParser(prog="radio maps")
+    sub = ap.add_subparsers(dest="cmd")
+    sub.add_parser("list")
+    rm = sub.add_parser("remove")
+    rm.add_argument("name")
+    sub.add_parser("cancel")
+    add = sub.add_parser("add")
+    add.add_argument("name")
+    add.add_argument("--center", required=True, metavar="LAT,LON")
+    size = add.add_mutually_exclusive_group(required=True)
+    size.add_argument("--miles", type=float, help="the area's side")
+    size.add_argument("--km", type=float)
+    add.add_argument("--layers", default="street,terrain,satellite")
+    add.add_argument("--estimate", action="store_true", help="say how big it is, and stop")
+    # argparse takes a bare "-71.3,42.4" for an option; "--center=" doesn't
+    args = list(args)
+    if "--center" in args[:-1]:
+        i = args.index("--center")
+        args[i:i + 2] = ["--center=" + args[i + 1]]
+    a = ap.parse_args(args)
+    if a.cmd in (None, "list"):
+        return print(maps_text(json.loads(rxd_ask("/api/v1/maps"))))
+    if a.cmd == "remove":
+        rxd_ask("/api/v1/maps", {"action": "delete", "name": a.name})
+        return print("removed " + a.name)
+    if a.cmd == "cancel":
+        rxd_ask("/api/v1/maps", {"action": "cancel"})
+        return print("cancelled")
+    try:
+        center = [float(v) for v in a.center.split(",")]
+    except ValueError:
+        die("--center is LAT,LON, such as 39.0997,-94.5786")
+    doc = {"action": "preload", "name": a.name, "center": center,
+           "km": a.km if a.km is not None else a.miles * 1.609344,
+           "layers": [v.strip() for v in a.layers.split(",") if v.strip()]}
+    est = json.loads(rxd_ask("/api/v1/maps", dict(doc, estimate=True)))["estimate"]
+    print("%s: %d tiles, about %d MB" % (a.name, est["tiles"], max(1, round(est["bytes"] / 1e6))))
+    if a.estimate:
+        return
+    rxd_ask("/api/v1/maps", doc)
+    tty = sys.stdout.isatty()
+    try:
+        while True:
+            j = json.loads(rxd_ask("/api/v1/maps"))["job"]
+            if tty:
+                print("\r%s: %d of %d tiles   " % (j["state"], j["done"], j["total"]), end="",
+                      flush=True)
+            if j["state"] not in ("running", "paused"):
+                break
+            time.sleep(1)
+    except KeyboardInterrupt:
+        print("\nstill downloading in rxd: 'radio maps' shows it, 'radio maps cancel' stops it")
+        return
+    if tty:
+        print()
+    if j["state"] != "done":
+        die(j["error"] or j["state"])
+    print("downloaded " + a.name)
 
 
 def run_extension(cmd, args, focus):
@@ -687,6 +853,8 @@ def main():
         # radio [--no-focus] CMD ARGS... for a radio-CMD: free text may follow,
         # so the rest goes over verbatim rather than through argparse.
         run_extension(rest[0], rest[1:], focus_flag)
+        if rest[0] in ("find", "maps"):
+            return {"find": find_cmd, "maps": maps_cmd}[rest[0]](rest[1:])
     a = ap.parse_args()
 
     if a.cmd in ALIASES:  # js8-40m and wspr-40m are js8 and wspr
