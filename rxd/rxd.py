@@ -4276,6 +4276,8 @@ class Api(BaseHTTPRequestHandler):
             return self.send(200, wspr.since(after))
         if path == "/api/audio":
             return self.audio()
+        if path in ("/api/find", "/api/find/track", "/api/find/export"):
+            return self.find_get(path)
         if path == "/api/bands":
             return self.bands_get()
         if path.startswith("/tiles/"):
@@ -4341,6 +4343,8 @@ class Api(BaseHTTPRequestHandler):
             return self.switch_confirm()
         if path == "/api/bands":
             return self.bands_post()
+        if path == "/api/find":
+            return self.find_post()
         if path != "/api/tune":
             return self.send(404, {"error": "not found"})
         try:
@@ -4454,6 +4458,64 @@ class Api(BaseHTTPRequestHandler):
             self.server.rx.bands.wake.set()
         self.send(200, self.server.rx.status())
 
+    def small_body(self, known):
+        """The JSON object in the body, with no fields but known. ValueError
+        for anything else, or a body no request of ours could need."""
+        n = int(self.headers.get("Content-Length", 0))
+        if not 0 <= n <= 65536:
+            raise ValueError("the body is too long")
+        doc = json.loads(self.rfile.read(n) or b"{}")
+        if not isinstance(doc, dict):
+            raise ValueError("body must be a JSON object")
+        unknown = set(doc) - set(known)
+        if unknown:
+            raise ValueError("unknown field(s): " + ", ".join(sorted(unknown)))
+        return doc
+
+    # the search for a transmitter (find.py)
+    def find_get(self, path):
+        f = self.server.rx.find
+        if f is None:
+            return self.send(503, {"error": "Find isn't running in this rxd"})
+        if path == "/api/find":
+            return self.send(200, f.status())
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        if path == "/api/find/track":
+            try:
+                after = int(q.get("after", ["0"])[0])
+            except ValueError:
+                return self.send(400, {"error": "after must be a number"})
+            return self.send(200, f.track(after))
+        kind = q.get("format", ["geojson"])[0]
+        if kind not in ("geojson", "gpx"):
+            return self.send(400, {"error": "format must be geojson or gpx"})
+        try:
+            ctype, name, text = f.export(kind)
+        except find_mod.Conflict as e:
+            return self.send(409, {"error": str(e)})
+        body = text.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Disposition", 'attachment; filename="%s"' % name)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def find_post(self):
+        f = self.server.rx.find
+        if f is None:
+            return self.send(503, {"error": "Find isn't running in this rxd"})
+        try:
+            f.act(self.small_body(("action",)).get("action"))
+        except find_mod.Conflict as e:
+            return self.send(409, {"error": str(e)})
+        except (ValueError, TypeError) as e:
+            return self.send(400, {"error": str(e)})
+        except OSError as e:
+            return self.send(503, {"error": "can't save the search: %s" % e})
+        self.send(200, f.status())
+
     # the band plan (BandPlanner)
     def bands_get(self):
         bp = self.server.rx.bands
@@ -4555,6 +4617,10 @@ def main(argv=None):
         hs.js8 = Js8Feed(rx.js8dec.directed_path if rx.js8dec is not None else None)
         servers.append(hs)
         rx.bands = make_bands(rx, hs.js8)
+    rx.find = find_mod.Finder(rx, location(), log=log,
+                              synced=lambda: clock_status().get("synced") is not False)
+    rx.find.recover()       # a search the battery or a crash cut short
+    rx.find.start()
     for srv in servers:
         threading.Thread(target=srv.serve_forever, daemon=True).start()
 
@@ -4578,6 +4644,7 @@ def main(argv=None):
         rx.stop.set()
     for srv in servers:
         srv.shutdown()
+    rx.find.close()
     rx.close()
     src.close()
     sink.close()

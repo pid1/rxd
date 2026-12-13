@@ -37,6 +37,9 @@ os.environ["RXD_GPSD"] = "off"
 # No offline callsign database unless a test makes one: never the machine's own.
 os.environ["RXD_CALLSIGNS"] = os.path.join(TESTS, "fixtures", "no-callsigns.sqlite")
 os.environ["RXD_LOCATION"] = os.path.join(TESTS, "fixtures", "no-location.json")
+# No search of this machine's: they hold precise positions. (Find's tests make
+# their own directory.)
+os.environ["RXD_FIND"] = os.path.join(TESTS, "fixtures", "no-find")
 # The upconverter switch's confirmed position (station.py): none, unless a test
 # confirms one in a file of its own. The boot is a fixed one, so a position a
 # test confirms holds until the test says the machine started again.
