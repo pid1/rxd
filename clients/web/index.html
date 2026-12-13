@@ -4078,7 +4078,7 @@ function fNotes(d, x) {
     if (Array.isArray(d.problems)) for (const p of d.problems.slice(0, 3)) if (typeof p === "string" && p) out.push(["▲ " + p.slice(0, 200)]);
     if (x.run && F.cAsk && F.hdg === null) out.push(["◌ Standing still, so there's no heading.", ["Use this phone's compass", fCompassAsk]]);
   }
-  if (F.bare) out.push(["◌ No " + fLayerName(F.layer).toLowerCase() + " map here, so this is a distance grid.", F.pre || x.run ? null : ["Preload maps", () => fPreload(true)]]);
+  if (F.bare && !(F.pre && F.maps && fJobLive(F.maps.job))) out.push(["◌ No " + fLayerName(F.layer).toLowerCase() + " map here, so this is a distance grid.", F.pre || x.run ? null : ["Preload maps", () => fPreload(true)]]);
   const key = JSON.stringify(out.map(n => [n[0], n[1] && n[1][0]])), box = $("fNotes");
   if (box.dataset.key !== key) {
     box.dataset.key = key; box.textContent = "";
@@ -4407,7 +4407,7 @@ function fStreetGeo(layers) {
       else if (name === "boundaries") { if (f.type === 2) add("line", f, e); }
       else if (name === "roads") {
         if (f.type !== 2) continue;
-        const c = k === "highway" || d === "motorway" || d === "trunk" ? "big" : k === "major_road" ? "major" : k === "path" || k === "other" && !d ? "path" : k === "rail" ? "rail" : k === "ferry" ? "" : "minor";
+        const c = k === "highway" || d === "motorway" || d === "trunk" ? "big" : k === "major_road" ? "major" : k === "path" || k === "other" && !d ? "path" : k === "rail" ? "rail" : k === "ferry" ? "" : d === "service" || f.tags.service ? "svc" : "minor";
         if (c) add(c, f, e);
         if (c === "big" || c === "major" || c === "minor") label(f, e, "road", c === "big" ? 3 : c === "major" ? 4 : 5);
       } else if (name === "places") { if (f.type === 1 && F_PLACES.indexOf(k) >= 0) label(f, e, "place", k === "locality" || k === "city" || k === "town" ? 0 : 1); }
@@ -4432,14 +4432,16 @@ function fStreetPic(b, up, px, py, z, x, y, dark) {
   for (const n of ["grass", "wood", "wet", "water", "bld"]) fillP(n);
   g.lineJoin = "round"; g.lineCap = "round";
   // how wide a road is drawn grows as you get closer
-  const q = Math.max(0.35, Math.min(1.5, Math.pow(1.35, z - 14)));
+  const q = Math.max(0.35, Math.min(2, Math.pow(1.35, z - 15)));
   line("stream", 2 * q, S.water);
   g.lineCap = "butt"; line("line", 1.2, S.line, [8, 5]);
   if (z >= 13) line("path", 1.7, S.path, [5, 3]);
   line("rail", 2.2, S.rail, [9, 4]);
   g.lineCap = "round";
-  for (const [n, v] of [["minor", 4.5], ["major", 8], ["big", 11]]) line(n, v * q + 2, S.edge);
-  for (const [n, v] of [["minor", 4.5], ["major", 8], ["big", 11]]) line(n, v * q, n === "minor" ? S.minor : S.major);
+  const wide = [["minor", 3.6], ["major", 5], ["big", 7.5]];
+  if (z >= 14) line("svc", 1.5 * q, S.edge);     // alleys, drives and car parks: there, but not streets
+  for (const [n, v] of wide) line(n, v * q + 2, S.edge);
+  for (const [n, v] of wide) line(n, v * q, n === "minor" ? S.minor : S.major);
   F_STREET.set(key, c);
   return c;
 }
@@ -4475,8 +4477,10 @@ function fDrawSearch(g, C, d) {
   g.save(); fTransform(g, d); g.lineJoin = "round"; g.lineCap = "round";
   if (F.area) {
     g.fillStyle = F_ORANGE;
-    g.globalAlpha = 0.2; g.fill(F.area.outline, "evenodd");
-    g.globalAlpha = 0.32; g.fill(F.area.core, "evenodd");
+    // lighter while it's vague: then it covers most of the map you walk by
+    const thin = F.doc && F.doc.area && F.doc.area.vague ? 0.5 : 1;
+    g.globalAlpha = 0.2 * thin; g.fill(F.area.outline, "evenodd");
+    g.globalAlpha = 0.32 * thin; g.fill(F.area.core, "evenodd");
     g.globalAlpha = 1; solid.stroke(F.area.outline, 7, F_WHITE); solid.stroke(F.area.outline, 3.5, F_ORANGE);
   }
   if (F.path) { solid.stroke(F.path, 7, F_WHITE); solid.stroke(F.path, 4, F_TRACK); }

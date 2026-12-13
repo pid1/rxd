@@ -267,6 +267,10 @@ class Find(unittest.TestCase):
         self.assertAlmostEqual(got[0], 1000)        # metres to the side: twice the walk
         self.assertGreaterEqual(got[1], 20000)      # the whole area
 
+    def test_alleys_and_car_parks_are_drawn_apart_from_streets(self):
+        # real downtown tiles are full of them; as wide as streets they hide the blocks
+        self.assertIn('d === "service" || f.tags.service ? "svc" : "minor"', page())
+
     def test_the_switch_question_leaves_the_map_alone(self):
         ask = re.search(r"\nfunction renderAsk\(\) \{.*?\n\}\n", page(), re.S)[0]
         self.assertIn('view === "find" && (F.pre || (!!F.doc && F.doc.state !== "idle"))', ask)

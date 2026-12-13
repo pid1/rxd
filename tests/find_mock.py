@@ -147,7 +147,7 @@ def mvt(layers):
 
 STREET = {"trunk": ("roads", 2, {"kind": "major_road", "kind_detail": "trunk", "name": "Concord Turnpike"}),
           "road": ("roads", 2, {"kind": "major_road", "kind_detail": "secondary", "name": "Walden Street"}),
-          "minor": ("roads", 2, {"kind": "minor_road", "kind_detail": "service"}),
+          "minor": ("roads", 2, {"kind": "minor_road", "kind_detail": "residential"}),
           "path": ("roads", 2, {"kind": "path", "kind_detail": "footway"}),
           "rail": ("roads", 2, {"kind": "rail"}), "water": ("water", 3, {"kind": "lake"}),
           "wet": ("landuse", 3, {"kind": "wetland"}), "bld": ("buildings", 3, {"kind": "building"})}
