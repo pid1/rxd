@@ -121,9 +121,20 @@ minutes, with a margin at the subsquare's edges so a fix jittering across
 one doesn't flap between two grids. Then the grid's centre is what WSPRnet,
 the map and the band plan's sun use.
 
-**Privacy:** rxd keeps only the 6-character grid. The precise position is
-never saved, logged or put in the status; the saved file holds the grid, its
-source (`gps/ubx` or `gps/tpv`) and when it was accepted.
+**Privacy:** for all of that, rxd keeps only the 6-character grid. The precise
+position is never logged or put in the status; the saved file holds the grid,
+its source (`gps/ubx` or `gps/tpv`) and when it was accepted.
+
+The one exception is [Find](reference.md#find), which can't work without
+precise positions. Only a search someone starts uses them:
+
+- They're recorded in that search's own file, in `~/.local/state/rxd/find`
+  (`$RXD_FIND`), which only its owner can read. Nothing else writes there.
+- While that search is running or kept, anyone who can reach the HTTP API can
+  read its track and, while it runs, where the receiver is.
+- Nothing sends them anywhere. Exporting makes a file that holds them.
+- **Discard** deletes the search shown, and its file. Starting another leaves the
+  last one's file where it is: delete it by hand.
 
 A profile's own `upconverter_hz`, `upconvert_below_hz`, `rtl.serial` and
 `sink` win over the station's, for that profile.
