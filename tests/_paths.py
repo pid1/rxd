@@ -7,6 +7,12 @@ first.
 import os
 import sys
 
+# One BLAS thread, as rxd itself sets before numpy loads: with a pool of them,
+# OpenBLAS can deadlock a filter when another thread runs a command (it stops
+# its pool around every fork). So import this before numpy.
+for _k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_k, "1")
+
 TESTS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TESTS)
 RXD = os.path.join(ROOT, "rxd")

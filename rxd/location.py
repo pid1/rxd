@@ -23,11 +23,15 @@ satellites, accurate to better than 100 m) and steady: the same 6-character
 grid for 3 minutes, with a margin at the subsquare's edges so a fix jittering
 across one doesn't flap between two grids.
 
-PRIVACY: only the 6-character grid ever leaves this module. Precise latitude
-and longitude are never stored, logged, saved or put in a status; everything
-downstream uses the grid's centre. The saved file holds the grid, its source
-and when it was accepted, nothing else.
+PRIVACY: only the 6-character grid leaves this module, except while a search
+someone started is running (find.py): then, and only then, each believable fix
+is also passed to it (Location.watch), with the time it was taken. Nothing
+here stores, logs or saves a precise position, or puts one in a status;
+everything else uses the grid's centre. The saved file holds the grid, its
+source and when it was accepted, nothing else.
 """
+import calendar
+import collections
 import json
 import math
 import os
@@ -115,6 +119,53 @@ def near(lat, lon, grid, margin=MARGIN):
             lon0 - margin * w <= lon <= lon0 + w + margin * w)
 
 
+# ---------------------------------------------------------- a precise fix
+
+# What a search gets: degrees, metres, unix time, m/s and degrees true.
+# speed, course and speed_acc are None when the receiver doesn't say.
+Fix = collections.namedtuple("Fix", "t lat lon acc speed course speed_acc")
+
+GPS_EPOCH = 315964800       # 1980-01-06
+LEAP_S = 18                 # GPS time is ahead of UTC by this (since 2017)
+LATE_S = (-0.5, 3.0)        # a fix's own time is believed when it arrives this long after it
+
+
+def gps_time(week, tow, arrived):
+    """Unix time of GPS (week, seconds into it). The time it arrived when that
+    isn't believable: a clone's week number, a new leap second, a clock off."""
+    t = GPS_EPOCH + week * 604800 + tow - LEAP_S
+    return t if LATE_S[0] <= arrived - t <= LATE_S[1] else arrived
+
+
+def tow_time(tow, arrived):
+    """Unix time of a GPS time of week, for messages that don't say which week."""
+    return gps_time(round((arrived - GPS_EPOCH + LEAP_S - tow) / 604800), tow, arrived)
+
+
+def iso_time(text, arrived):
+    """Unix time of a TPV's "time" (2026-11-06T12:20:00.000Z), likewise."""
+    try:
+        whole, _, frac = str(text).rstrip("Z").partition(".")
+        t = calendar.timegm(time.strptime(whole, "%Y-%m-%dT%H:%M:%S")) + float("0." + (frac or "0"))
+    except ValueError:
+        return arrived
+    return t if LATE_S[0] <= arrived - t <= LATE_S[1] else arrived
+
+
+def motion(ve, vn):
+    """(speed m/s, course degrees true) from velocity east and north."""
+    return math.hypot(ve, vn), math.degrees(math.atan2(ve, vn)) % 360
+
+
+def ecef_motion(lat, lon, v):
+    """The same from an ECEF velocity at (lat, lon)."""
+    la, lo = math.radians(lat), math.radians(lon)
+    ve = -math.sin(lo) * v[0] + math.cos(lo) * v[1]
+    vn = -math.sin(la) * math.cos(lo) * v[0] - math.sin(la) * math.sin(lo) * v[1] + \
+        math.cos(la) * v[2]
+    return motion(ve, vn)
+
+
 # ---------------------------------------------------------------- UBX
 
 def ubx_checksum(body):
@@ -132,22 +183,27 @@ def ubx_frame(cls, mid, payload):
 
 
 def parse_nav_sol(p):
-    """UBX NAV-SOL (0x01 0x06) -> {"fix", "ok", "sv", "acc_m", "ecef"}, or None."""
+    """UBX NAV-SOL (0x01 0x06) -> {"fix", "ok", "sv", "acc_m", "ecef", "vel" (m/s,
+    ECEF), "vel_acc", "week", "tow" (s)}, or None."""
     if len(p) < 52:
         return None
     fix, flags = p[10], p[11]
     x, y, z, pacc = struct.unpack_from("<iiiI", p, 12)
+    itow, ftow, week = struct.unpack_from("<Iih", p, 0)
+    vx, vy, vz, sacc = struct.unpack_from("<iiiI", p, 28)
     return {"fix": fix, "ok": bool(flags & 1), "sv": p[47], "acc_m": pacc / 100.0,
-            "ecef": (x / 100.0, y / 100.0, z / 100.0)}
+            "ecef": (x / 100.0, y / 100.0, z / 100.0), "vel": (vx / 100.0, vy / 100.0, vz / 100.0),
+            "vel_acc": sacc / 100.0, "week": week, "tow": itow / 1000.0 + ftow * 1e-9}
 
 
 def parse_nav_posllh(p):
-    """UBX NAV-POSLLH (0x01 0x02) -> {"lat", "lon", "acc_m"}, or None."""
+    """UBX NAV-POSLLH (0x01 0x02) -> {"lat", "lon", "acc_m", "tow"}, or None."""
     if len(p) < 28:
         return None
     lon, lat = struct.unpack_from("<ii", p, 4)
     hacc = struct.unpack_from("<I", p, 20)[0]
-    return {"lat": lat * 1e-7, "lon": lon * 1e-7, "acc_m": hacc / 1000.0}
+    return {"lat": lat * 1e-7, "lon": lon * 1e-7, "acc_m": hacc / 1000.0,
+            "tow": struct.unpack_from("<I", p, 0)[0] / 1000.0}
 
 
 def parse_nav_status(p):
@@ -312,7 +368,9 @@ class GpsLocation:
     BUF_MAX = 65536
 
     def __init__(self, gpsd=DEFAULT_GPSD, on_accept=None, log=None, clock=time.monotonic,
-                 hold=HOLD_S, gap=GAP_S, margin=MARGIN):
+                 hold=HOLD_S, gap=GAP_S, margin=MARGIN, wall=time.time):
+        self.wall = wall
+        self.on_fix = None           # during a search: called with each believable Fix
         self.gpsd = gpsd
         self.addr = parse_hostport(gpsd)
         self.on_accept = on_accept or (lambda g, s: None)
@@ -435,7 +493,9 @@ class GpsLocation:
             self.ubx_sol_t = now
             self.ubx_status = {"t": now, "fix": sol["fix"], "ok": sol["ok"]}
             lat, lon = ecef_to_geodetic(*sol["ecef"]) if any(sol["ecef"]) else (0.0, 0.0)
-            self._position("ubx", lat, lon, ubx_problem(sol, lat, lon), sol["sv"], sol["acc_m"], now)
+            self._position("ubx", lat, lon, ubx_problem(sol, lat, lon), sol["sv"], sol["acc_m"], now,
+                           lambda wall: (gps_time(sol["week"], sol["tow"], wall),
+                                         *ecef_motion(lat, lon, sol["vel"]), sol["vel_acc"]))
         elif mid == 0x02:
             if self.ubx_sol_t is not None and now - self.ubx_sol_t < FRESH_S:
                 return  # NAV-SOL is here: one position per epoch
@@ -446,7 +506,8 @@ class GpsLocation:
             sv = self.sky_used if self.sky_t is not None and now - self.sky_t < FRESH_S else None
             sol = {"fix": st["fix"], "ok": st["ok"], "sv": sv, "acc_m": pos["acc_m"]}
             self._position("ubx", pos["lat"], pos["lon"], ubx_problem(sol, pos["lat"], pos["lon"]),
-                           sv, pos["acc_m"], now)
+                           sv, pos["acc_m"], now,
+                           lambda wall: (tow_time(pos["tow"], wall), None, None, None))
 
     def _json(self, doc):
         now = self.clock()
@@ -466,7 +527,10 @@ class GpsLocation:
             if doc.get("lat") is None or doc.get("lon") is None:
                 self.tpv = {"t": now, "problem": problem, "sv": sv, "acc": eph}
                 return
-            self._position("tpv", doc["lat"], doc["lon"], problem, sv, eph, now)
+            num = [doc.get(k) if isinstance(doc.get(k), (int, float)) else None
+                   for k in ("speed", "track", "eps")]
+            self._position("tpv", doc["lat"], doc["lon"], problem, sv, eph, now,
+                           lambda wall: (iso_time(doc.get("time"), wall), *num))
 
     def _nmea(self, line):
         j = line.find("$")
@@ -475,7 +539,7 @@ class GpsLocation:
         if nmea_placeholder(line[j:]):
             self.nmea_fake_t = self.clock()
 
-    def _position(self, src, lat, lon, problem, sv, acc, now):
+    def _position(self, src, lat, lon, problem, sv, acc, now, more=None):
         rec = {"t": now, "problem": problem, "sv": sv, "acc": acc}
         if src == "ubx":
             self.ubx = rec
@@ -486,6 +550,10 @@ class GpsLocation:
         if problem:
             return
         self.source = src
+        if self.on_fix is not None and more is not None:
+            # A search is running. It only queues the fix: this thread holds the lock.
+            t, speed, course, speed_acc = more(self.wall())
+            self.on_fix(Fix(t, lat, lon, acc, speed, course, speed_acc))
         g = self.steady.offer(lat, lon, now)
         if g:
             self._accepted = (g, "gps/" + src)
@@ -639,6 +707,14 @@ class Location:
     def attach(self, gps):
         self.gps = gps
         gps.on_accept = lambda g, s: self.saved.save(g, s)
+
+    def watch(self, on_fix):
+        """Pass each precise fix to on_fix, for a search; None ends that. False
+        when there is no GPS to watch."""
+        if self.gps is None:
+            return False
+        self.gps.on_fix = on_fix
+        return True
 
     def grid(self):
         """(grid, source): source "gps", "gps-saved", "station" or None."""
