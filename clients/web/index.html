@@ -3837,7 +3837,7 @@ function mvtDecode(u8) {
 
 // ---- state: what rxd last said (F.doc), the view (V) and where it's gliding to (T)
 const F = {avail: null, ver: undefined, on: false, doc: null, id: null, seq: 0, okAt: 0, saidAt: 0, fails: 0, timer: 0, busy: false, gen: 0, acting: false,
-  o: null, me: null, fix: null, fixAt: 0, hdg: null, follow: true, pre: false, stale: false, sure: false, msg: "",
+  o: null, me: null, last: null, fix: null, fixAt: 0, hdg: null, follow: true, pre: false, stale: false, sure: false, msg: "",
   area: null, areaKey: "", areaN: 0, centre: null, pts: [], path: null, minStep: 2, w: 0, h: 0, low: 0, raf: 0, anim: null, frameAt: 0, drawn: false,
   layer: load("findLayer") || "", maps: null, mapsTimer: 0, mapsBusy: false, bare: false, cAsk: false, cOn: false, cDeg: null, cAt: -1e9, cDrawn: -1e9, cRaw: null};
 const V = {x: 0, y: 0, s: 0.35, rot: 0, mx: 0, my: 0}, T = {x: 0, y: 0, s: 0.35, rot: 0, mx: 0, my: 0};
@@ -3871,7 +3871,7 @@ function fTransform(g, d) {
 
 // ---- what rxd says
 function fReset() {
-  F.seq = 0; F.pts = []; F.path = null; F.minStep = 2; F.area = null; F.areaKey = ""; F.centre = null; F.me = null; F.fix = null; F.hdg = null; F.drawn = false;
+  F.seq = 0; F.pts = []; F.path = null; F.minStep = 2; F.area = null; F.areaKey = ""; F.centre = null; F.me = null; F.last = null; F.fix = null; F.hdg = null; F.drawn = false;
 }
 // Somewhere to look before there's a position: the station's grid square, else the middle of the US.
 function fHome() {
@@ -3893,7 +3893,7 @@ function fApply(d) {
     const p = [d.position.lat, d.position.lon];
     if (!F.o || Math.hypot(...fXY(...p)) > 400000) { const s = F.seq; fSetOrigin(...p); if (s) { fReset(); F.fix = d.position.time; F.fixAt = now(); } F.drawn = false; }
     F.me = fXY(...p);
-  }
+  } else if (F.last) F.me = F.last;   // rxd reads the GPS only while it runs: else, where the track ends
   fApplyArea(d.area);
   F.hdg = run && fHasFix() && d.heading && num(d.heading.deg) ? ((d.heading.deg % 360) + 360) % 360 : null;
   fCompassUse();
@@ -3928,7 +3928,7 @@ function fAddTrack(points) {
     F.seq = q[0];
     if (!fPlace({lat: q[1], lon: q[2]})) continue;
     if (!F.o) fSetOrigin(q[1], q[2]);
-    const p = fXY(q[1], q[2]), l = F.pts[F.pts.length - 1];
+    const p = F.last = fXY(q[1], q[2]), l = F.pts[F.pts.length - 1];
     const gap = l && Math.hypot(p[0] - l[0], p[1] - l[1]);
     if (l && gap < F.minStep) continue;
     fLine([p[0], p[1], !l || (gap > 150 && q[4] - l[3] > 60), num(q[4]) ? q[4] : 0]);
@@ -3986,7 +3986,7 @@ async function fCatchUp(d) {
     fAddTrack(r.doc.points);
     if (F.seq === was) { F.seq = Math.max(was, num(r.doc.seq) ? r.doc.seq : was); break; }
   }
-  if (!F.drawn) fAim();
+  if (F.last && !fPlace(d.position)) { if (!F.me) F.drawn = false; F.me = F.last; fAim(); }
   fDrawSoon();
 }
 async function fAct(action) {
@@ -4051,6 +4051,7 @@ function fRender() {
   const pre = F.pre;
   $("fIdle").hidden = s !== "idle" || pre; $("fStart").disabled = F.acting || down;
   $("fStopped").hidden = s !== "stopped" || F.sure || pre; $("fSure").hidden = s !== "stopped" || !F.sure || pre;
+  $("fResume").hidden = !!d && d.resumable === false;
   $("fResume").disabled = $("fDiscard").disabled = $("fSureYes").disabled = F.acting || down;
   $("fSave").hidden = s !== "stopped" || pre;
   $("fMore").hidden = pre; $("fMore").className = run ? "wideonly" : "";
@@ -4058,6 +4059,7 @@ function fRender() {
   if (pre) { $("fRows").hidden = true; setText($("fDist"), "Preload maps", "words"); setText($("fDir"), "Move the map until the square covers your area"); }
   setText($("fMsg"), F.msg); $("fMsg").hidden = !F.msg;
   $("fFollow").hidden = F.follow || pre;
+  if (pre) fRenderPre();
   fNotes(d, {down: down, run: run, fix: fix, air: air, clipped: !!(run && sig && sig.clipped)});
 }
 // What's wrong, over the foot of the map: a sign and words, and how old it is
@@ -4068,13 +4070,12 @@ function fNotes(d, x) {
     out.push(["✕ No answer from the uConsole. This is from " + hhmm(at) + ", ", null, fAgo((Date.now() - F.okAt) / 1000) + "."]);
   }
   if (d && !F.pre) {
-    if (d.state === "idle" && !x.fix) out.push(["◌ No GPS fix yet. Give the uConsole a clear view of the sky."]);
     if (x.run && x.air === false) out.push(["○ Target off air: readings wait until it transmits."]);
     if (x.clipped) out.push(["▲ Too strong to measure: counted as at least this strong."]);
     if (Array.isArray(d.problems)) for (const p of d.problems.slice(0, 3)) if (typeof p === "string" && p) out.push(["▲ " + p.slice(0, 200)]);
     if (x.run && F.cAsk && F.hdg === null) out.push(["◌ Standing still, so there's no heading.", ["Use this phone's compass", fCompassAsk]]);
   }
-  if (F.bare) out.push(["◌ No " + fLayerName(F.layer).toLowerCase() + " map here, so this is a distance grid.", F.pre ? null : ["Preload maps", () => fPreload(true)]]);
+  if (F.bare) out.push(["◌ No " + fLayerName(F.layer).toLowerCase() + " map here, so this is a distance grid.", F.pre || x.run ? null : ["Preload maps", () => fPreload(true)]]);
   const key = JSON.stringify(out.map(n => [n[0], n[1] && n[1][0]])), box = $("fNotes");
   if (box.dataset.key !== key) {
     box.dataset.key = key; box.textContent = "";
@@ -4234,15 +4235,17 @@ async function fMaps() {
     if (r.ok) fMapsApply(r.doc); else if (r.status === 404 && !F.maps) fMapsApply({layers: [], areas: []});
   } catch (e) {}
   F.mapsBusy = false;
-  if (fShown() && ((F.maps && F.maps.job && !F.maps.job.error) || !F.maps)) F.mapsTimer = setTimeout(fMaps, F.maps ? 1500 : 5000);
+  if (fShown() && (!F.maps || fJobLive(F.maps.job))) F.mapsTimer = setTimeout(fMaps, F.maps ? 1500 : 5000);
 }
+function fJobLive(j) { return !!j && (j.state === "running" || j.state === "paused"); }
 function fMapsApply(d) {
   if (!d || !Array.isArray(d.layers)) return;
-  const had = F.maps && F.maps.job, was = F.maps;
+  const had = F.maps && fJobLive(F.maps.job) ? F.maps.job : null, was = F.maps;
   F.maps = {layers: d.layers.filter(l => l && typeof l.id === "string"), areas: Array.isArray(d.areas) ? d.areas.filter(Boolean) : [], job: d.job || null};
-  if (had && !F.maps.job) F.preMsg = F.maps.areas.some(x => x.name === had.name) ? "✓ Downloaded " + had.name + "." : "■ Download cancelled.";
+  const job = F.maps.job, ended = !!had && !fJobLive(job);
+  if (ended) F.preMsg = job && job.state === "failed" ? "✕ " + had.name + " stopped: " + (job.error || "no reason given") : job && job.state === "done" ? "✓ Downloaded " + had.name + "." : "■ Download cancelled.";
   // new tiles on disk: forget what wasn't there
-  if (!was || was.areas.length !== F.maps.areas.length) for (const [k, t] of F_TILES) if (t.st === "none") F_TILES.delete(k);
+  if (!was || ended || was.areas.length !== F.maps.areas.length) for (const [k, t] of F_TILES) if (t.st === "none") F_TILES.delete(k);
   fRenderLayers(); fRenderPre(); fDrawSoon();
 }
 
@@ -4495,7 +4498,7 @@ function fDrawSearch(g, C, d) {
     if (b) { busy.push(b); fWords(g, C, "Likely area", c[0], c[1] + 5, "700 15px " + FONT_TEXT); }
   }
   if (me) {
-    const h = fHeading(), lost = !fHasFix() && F.doc && F.doc.state === "running";
+    const h = fHeading(), lost = !fHasFix() && !!F.doc && F.doc.state !== "idle";
     g.save(); g.translate(me[0], me[1]);
     if (h !== null && !lost) {   // an arrow only for a real heading
       g.rotate((h - V.rot) * Math.PI / 180);
@@ -4504,7 +4507,7 @@ function fDrawSearch(g, C, d) {
     }
     g.beginPath(); g.arc(0, 0, 10, 0, 7); g.fillStyle = lost ? F_WHITE : F_INK; g.strokeStyle = lost ? F_INK : F_WHITE; g.lineWidth = 3; g.fill(); g.stroke();
     g.restore();
-    fWords(g, C, lost ? "Last fix" : "You", me[0], me[1] + 31, "700 16px " + FONT_TEXT);
+    fWords(g, C, !lost ? "You" : F.doc.state === "stopped" ? "Stopped here" : "Last fix", me[0], me[1] + 31, "700 16px " + FONT_TEXT);
   }
   fDrawLabels(g, C, room, busy);
 }
@@ -4572,7 +4575,7 @@ function fEstimate() {
   if (!F.pre || !fWant().length) return;
   fEstTimer = setTimeout(async () => {
     let t = "Size not known";
-    try { const r = await api(API + "/maps", Object.assign(fPreBody(), {estimate: true}), 15000); if (r.ok && r.doc && num(r.doc.bytes)) t = "About " + fBytes(r.doc.bytes); else if (r.doc && r.doc.error) t = String(r.doc.error).slice(0, 120); } catch (e) { t = "Could not reach rxd"; }
+    try { const r = await api(API + "/maps", Object.assign(fPreBody(), {estimate: true}), 15000); const e = r.ok && r.doc && r.doc.estimate; if (e && num(e.bytes)) t = "About " + fBytes(e.bytes); else if (r.doc && r.doc.error) t = String(r.doc.error).slice(0, 120); } catch (e) { t = "Could not reach rxd"; }
     if (n === fEstN) { F.est = t; fRenderPre(); }
   }, 500);
 }
@@ -4586,7 +4589,7 @@ async function fMapsPost(body, done) {
 }
 function fRenderPre() {
   if (!F.pre) return;
-  const job = F.maps && F.maps.job, live = !!job && !job.error, box = $("fPreL");
+  const job = F.maps && F.maps.job, live = fJobLive(job), busy = !!F.doc && F.doc.state === "running", box = $("fPreL");
   setText($("fKm"), F_MILES[fMi] + " × " + F_MILES[fMi] + " mi");
   $("fKmDn").disabled = !fMi; $("fKmUp").disabled = fMi === F_MILES.length - 1;
   if (!box.children.length) for (const id of ["street", "terrain", "satellite"]) {
@@ -4595,14 +4598,14 @@ function fRenderPre() {
     box.appendChild(b);
   }
   for (const b of box.children) { const on = fPick[b.dataset.l]; b.setAttribute("aria-pressed", String(on)); setText(b, (on ? "✓ " : "") + fLayerName(b.dataset.l)); }
-  $("fDown").disabled = live || !fWant().length;
-  setText($("fEst"), live ? "One download at a time" : !fWant().length ? "Pick a layer" : F.est || "Working out the size");
+  $("fDown").disabled = live || busy || !fWant().length;
+  setText($("fEst"), busy ? "Stop the search first" : live ? "One download at a time" : !fWant().length ? "Pick a layer" : F.est || "Working out the size");
   $("fJob").hidden = !live;
   if (live) {
     const pc = job.total > 0 ? Math.max(0, Math.min(100, Math.floor(job.done / job.total * 100))) : 0;
-    setText($("fJobT"), "Downloading " + job.name + ": " + pc + " %"); $("fJobB").setAttribute("aria-valuenow", String(pc)); $("fJobB").firstChild.style.width = pc + "%";
+    setText($("fJobT"), (job.state === "paused" ? "■ Paused: " : "Downloading ") + job.name + ", " + pc + " %"); $("fJobB").setAttribute("aria-valuenow", String(pc)); $("fJobB").firstChild.style.width = pc + "%";
   }
-  const msg = F.preMsg || (job && job.error ? "✕ " + job.name + " stopped: " + job.error : "");
+  const msg = F.preMsg || (job && job.state === "failed" ? "✕ " + job.name + " stopped: " + (job.error || "no reason given") : "");
   setText($("fPreMsg"), msg); $("fPreMsg").hidden = !msg;
   const areas = F.maps ? F.maps.areas : [], key = JSON.stringify([areas, F.del]), list = $("fAreas");
   if (list.dataset.key === key) return;

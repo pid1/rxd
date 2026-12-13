@@ -299,6 +299,10 @@ class Find(unittest.TestCase):
         self.assertIn('function fShown() { return view === "find" && !document.hidden; }', html)
         self.assertRegex(html, r"async function fPoll\(\) \{\n  clearTimeout\(F\.timer\);\n  if \(!fShown\(\)")
 
+    def test_a_finished_download_isnt_still_running(self):
+        # rxd keeps the last job listed: its state says whether it's under way
+        self.assertIn('function fJobLive(j) { return !!j && (j.state === "running" || j.state === "paused"); }', page())
+
     def test_an_rxd_that_stops_answering_hasnt_lost_its_fix(self):
         fix = re.search(r"\nfunction fHasFix\(\) .*", page())[0]
         self.assertIn("F.saidAt - F.fixAt", fix)
@@ -352,13 +356,16 @@ class FindMock(unittest.TestCase):
         code, d = self.call("/api/v1/find")
         self.assertEqual((code, d["state"]), (200, "running"))
         self.assertEqual(sorted(d), sorted(
-            "state id hz mode started elapsed_s distance_m readings seq target_on_air position heading signal area problems".split()))
+            "state id hz mode started elapsed_s distance_m readings seq target_on_air position heading signal area problems resumable".split()))
         self.assertEqual(sorted(d["area"]), sorted(
             "km2 previous_km2 confidence outline core center distance_m bearing_deg vague".split()))
         t = self.call("/api/v1/find/track?after=%d" % (d["seq"] - 3))[1]
         self.assertEqual((t["id"], [p[0] for p in t["points"]][:3]), (d["id"], [d["seq"] - 2, d["seq"] - 1, d["seq"]]))
         self.assertEqual(self.call("/api/v1/find", {"action": "start"})[0], 409)
-        self.assertEqual(self.call("/api/v1/find", {"action": "stop"})[1]["state"], "stopped")
+        d = self.call("/api/v1/find", {"action": "stop"})[1]
+        # stopped: the GPS isn't read, and the area stays
+        self.assertEqual((d["state"], d["position"], d["signal"], d["resumable"]), ("stopped", None, None, True))
+        self.assertIsNotNone(d["area"])
         d = self.call("/api/v1/find", {"action": "discard"})[1]
         self.assertEqual((d["state"], d["id"], d["area"]), ("idle", None, None))
 
@@ -373,9 +380,13 @@ class FindMock(unittest.TestCase):
     def test_maps(self):
         self.assertEqual([x["id"] for x in self.call("/api/v1/maps")[1]["layers"]], ["default", "street", "terrain", "satellite"])
         body = {"action": "preload", "name": "Away", "center": [42.4, -71.3], "km": 3.2, "layers": ["terrain"]}
-        self.assertEqual(sorted(self.call("/api/v1/maps", dict(body, estimate=True))[1]), ["bytes", "tiles"])
-        self.assertEqual(self.call("/api/v1/maps", body)[1]["job"]["name"], "Away")
-        self.assertIsNone(self.call("/api/v1/maps", {"action": "cancel"})[1]["job"])
+        self.assertEqual(sorted(self.call("/api/v1/maps", dict(body, estimate=True))[1]["estimate"]), ["bytes", "layers", "tiles"])
+        self.assertEqual(self.call("/api/v1/maps", body)[0], 409)   # not during a search
+        self.call("/api/v1/find", {"action": "stop"})
+        code, d = self.call("/api/v1/maps", body)
+        self.assertEqual((code, d["job"]["name"], d["job"]["state"]), (202, "Away", "running"))
+        # it stays listed once it ends
+        self.assertEqual(self.call("/api/v1/maps", {"action": "cancel"})[1]["job"]["state"], "cancelled")
 
 
 if __name__ == "__main__":

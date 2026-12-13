@@ -21,6 +21,7 @@ metres east and north of ORIGIN, "st" (the areas: "i", "course", "km2", "to"
 --images DIR cuts terrain and satellite from topo.jpg and sat.jpg (needs Pillow).
 """
 import argparse
+import gzip
 import json
 import math
 import os
@@ -265,12 +266,13 @@ class Mock:
             tr, k, i, t = self.hike["track"], self.knob, self.index(), self.secs()
             doc = {"state": self.state, "id": None, "hz": self.tune["freq"], "mode": self.tune["mode"], "started": None,
                    "elapsed_s": 0, "distance_m": 0, "readings": 0, "seq": 0, "target_on_air": None, "position": None,
-                   "heading": None, "signal": None, "area": None, "problems": [k["problem"]] if k["problem"] else []}
+                   "heading": None, "signal": None, "area": None, "resumable": self.state == "stopped",
+                   "problems": [k["problem"]] if k["problem"] else []}
             f = min(t * WALK / 5 - i, 1) if i + 1 < len(tr) else 0
             a, b = tr[i], tr[min(i + 1, len(tr) - 1)]
             x, y = a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f
             lon, lat = lonlat(x, y)
-            if k["fix"] == "1":
+            if k["fix"] == "1" and self.state == "running":   # the GPS is only read while it runs
                 doc["position"] = {"lat": lat, "lon": lon, "accuracy_m": 4.5,
                                    "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
             if self.state == "idle":
@@ -282,7 +284,7 @@ class Mock:
             doc.update(id="hike-%d" % self.n, seq=self.seq(i), elapsed_s=round(t), distance_m=i * 5, readings=i * 35,
                        started=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - t)),
                        target_on_air={"1": True, "0": False}.get(k["air"]))
-            if k["air"] == "1":
+            if k["air"] == "1" and self.state == "running":
                 doc["signal"] = {"db": a[2], "trend": "rising" if d > 2 else "falling" if d < -2 else "steady",
                                  "clipped": k["clipped"] == "1"}
             seen = [s for s in self.hike["st"] if s["i"] <= i]
@@ -314,7 +316,8 @@ class Mock:
                 n = 36000
             if self.state != "idle":
                 out += [[n + j + 1, *lonlat(*p[:2])[::-1], p[2], round(t0 + j * 5 / WALK, 2)] for j, p in enumerate(tr[:i + 1])]
-            return {"id": "hike-%d" % self.n, "seq": out[-1][0] if out else 0, "points": [p for p in out if p[0] > after]}
+            points = [p for p in out if p[0] > after][:5000]
+            return {"id": "hike-%d" % self.n, "seq": points[-1][0] if points else after, "points": points}
 
     def act(self, action):
         want = {"start": ("idle", "running"), "stop": ("running", "stopped"),
@@ -332,37 +335,41 @@ class Mock:
 
     def maps(self):
         with self.lock:
-            if self.job and not self.job["error"]:
+            if self.job and self.job["state"] == "running":
                 self.job["done"] = min(self.job["total"], int((time.time() - self.job["t0"]) * 60))
                 if self.job["done"] >= self.job["total"]:
                     self.areas.append(self.job["area"])
                     self.knob["layers"] = ",".join(sorted(set(self.knob["layers"].split(",")) | set(self.job["area"]["layers"])))
-                    self.job = None
+                    self.job["state"] = "done"
             have = self.knob["layers"].split(",") + ["default"]
             return {"layers": [
                 {"id": n, "name": n.title(), "available": n in have, "format": f, "min": lo, "max": hi, "attribution": by}
                 for n, f, lo, hi, by in (("default", "png", 1, 6, "Natural Earth"), ("street", "mvt", 0, 15, "© OpenStreetMap"),
                                          ("terrain", "png", 5, 16, "USGS Topo"), ("satellite", "jpg", 5, 16, "USGS, USDA"))],
-                "areas": self.areas, "job": {k: self.job[k] for k in ("name", "done", "total", "error")} if self.job else None}
+                "areas": self.areas, "job": {k: self.job[k] for k in ("name", "done", "total", "error", "state")} if self.job else None}
 
     def maps_post(self, b):
         what = b.get("action")
         if what == "cancel":
-            self.job = None
+            if self.job:
+                self.job["state"] = "cancelled"
         elif what == "delete":
             self.areas = [a for a in self.areas if a["name"] != b.get("name")]
         elif what == "preload":
             lat, lon = b["center"]
+            if not b.get("estimate") and self.state == "running":
+                return 409, {"error": "a search is running"}
             per = {"street": .05, "terrain": .11, "satellite": .22}
             size = int(b["km"] ** 2 * 1e6 * sum(per[n] for n in b["layers"]))
             if b.get("estimate"):
-                return 200, {"bytes": size, "tiles": size // 18000}
+                return 200, {"estimate": {"bytes": size, "tiles": size // 18000, "layers": {}}}
             if any(a["name"] == b["name"] for a in self.areas):
                 return 409, {"error": "there is already an area called " + b["name"]}
             dy, dx = b["km"] * 500 / KY, b["km"] * 500 / KX
-            self.job = {"name": b["name"], "done": 0, "total": max(1, size // 18000), "error": None, "t0": time.time(),
+            self.job = {"name": b["name"], "done": 0, "total": max(1, size // 18000), "error": None, "state": "running", "t0": time.time(),
                         "area": {"name": b["name"], "bbox": [lon - dx, lat - dy, lon + dx, lat + dy],
                                  "layers": b["layers"], "bytes": size}}
+            return 202, self.maps()
         else:
             return 400, {"error": "action must be preload, cancel or delete"}
         return 200, self.maps()
@@ -445,7 +452,9 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/tiles/") and len(p) == 6 and all(s.isdigit() for s in p[3:]):
                 t = m.tile(p[2], *map(int, p[3:]))
                 if t:
-                    return self.send(200, t[0], t[1], [("Cache-Control", "no-store")])
+                    body, kind, gz = t[0], t[1], p[2] == "street"
+                    return self.send(200, gzip.compress(body) if gz else body, kind,
+                                     [("Cache-Control", "no-store")] + [("Content-Encoding", "gzip")] * gz)
         self.send(404, {"error": "not found"})
 
     def do_GET(self):
