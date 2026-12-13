@@ -112,10 +112,14 @@ class Evidence(unittest.TestCase):
         self.assertLess(abs(math.log(b["km2"] / a["km2"])), 0.15)
 
     def test_a_far_target_isnt_forced_nearby(self):
-        for fox in ((40000.0, 0.0), (0.0, -70000.0)):
+        for fox in ((40000.0, 0.0), (0.0, -40000.0)):
             a = locate.estimate(readings(self.LOOP * 2, fox, sd=2.0))
             self.assertTrue(locate.inside(a["outline"], *fox))
             self.assertGreater(a["km2"], 1000)
+        # Farther than a walk can tell: the area can leave it out, but mustn't
+        # close in on somewhere else.
+        a = locate.estimate(readings(self.LOOP * 2, (0.0, -70000.0), sd=2.0))
+        self.assertGreater(a["km2"], 5000)
 
     def test_contradiction_makes_it_grow(self):
         fox = (250.0, 150.0)
@@ -194,6 +198,12 @@ class Sharpness(unittest.TestCase):
 
 
 class Outlines(unittest.TestCase):
+    def test_cells_all_alike_have_a_ring_around_them(self):
+        z = np.full((9, 9), -50.0)
+        z[2:5, 3:7] = 1.0
+        r, = locate.rings(z, 1.0)
+        self.assertAlmostEqual(locate.ring_area(r), 12, delta=1)
+
     def test_a_disc_and_a_hole(self):
         y, x = np.mgrid[0:60, 0:60]
         r = np.hypot(x - 30, y - 28)

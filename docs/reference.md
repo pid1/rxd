@@ -459,25 +459,42 @@ stop. From a shell it's `radio find start`, `radio find` (how it's going),
 
 Places near each other fade together, so they aren't separate evidence.
 Readings are averaged over cells of ground (20 m on a walk, up to 200 m on a
-drive), and ten cells count as one reading. That makes the area larger than a
-naive one, and is why it can be believed. Simulated searches, 60 to a row,
-over terrain the estimator isn't told about (a 4 or 8 dB spread, varying over
-40 m walking and 200 m driving, or three times that for "long hills"):
+drive), and how alike two cells are is taken to fall off with the distance
+between them, over 100 m to 3 km: that length is averaged over too. The model
+is then believed three quarters as much as it asks to be, as real ground won't
+match it. Simulated searches, 60 to a row, over terrain the estimator isn't
+told about (a 4 or 8 dB spread, varying over 40 m walking and 200 m driving, or
+three times that for "long hills"):
 
 | | held the target, all stages | after 2 km or 20 km: middle miss, area | at the end (5 km or 50 km) | held at the end |
 |---|---|---|---|---|
-| Walk, 4 dB | 99% | 378 m, 702 km² | 26 m, 0.021 km² | 97% |
-| Walk, 8 dB | 99% | 493 m, 1590 km² | 93 m, 0.25 km² | 95% |
-| Walk, long hills, 4 dB | 97% | 395 m, 249 km² | 33 m, 0.026 km² | 95% |
-| Walk, long hills, 8 dB | 97% | 565 m, 1040 km² | 148 m, 0.36 km² | 90% |
-| Drive, 4 dB | 98% | 3.4 km, 1480 km² | 231 m, 2.4 km² | 97% |
-| Drive, 8 dB | 100% | 4.9 km, 8220 km² | 691 m, 29 km² | 100% |
-| Drive, long hills, 4 dB | 95% | 4.5 km, 674 km² | 334 m, 2.8 km² | 98% |
-| Drive, long hills, 8 dB | 90% | 6.5 km, 4890 km² | 929 m, 37 km² | 97% |
+| Walk, 4 dB | 97% | 365 m, 294 km² | 25 m, 0.012 km² | 88% |
+| Walk, 8 dB | 99% | 693 m, 969 km² | 89 m, 0.36 km² | 97% |
+| Walk, long hills, 4 dB | 96% | 448 m, 256 km² | 20 m, 0.007 km² | 92% |
+| Walk, long hills, 8 dB | 95% | 623 m, 318 km² | 68 m, 0.049 km² | 93% |
+| Drive, 4 dB | 99% | 3.5 km, 633 km² | 142 m, 0.48 km² | 97% |
+| Drive, 8 dB | 98% | 5.2 km, 3210 km² | 383 m, 2.2 km² | 98% |
+| Drive, long hills, 4 dB | 96% | 4.5 km, 1730 km² | 284 m, 0.52 km² | 95% |
+| Drive, long hills, 8 dB | 87% | 6.9 km, 5430 km² | 703 m, 22 km² | 95% |
 
-The weak spot is a drive's first few minutes in rough country: there it held
-the target 82 to 90% of the time, and can settle on a nearby hilltop until more
-readings correct it. `python3 tests/test_locate.py --coverage 60` prints the
+**The area starts out very large** and stays so for the first kilometre or two
+of a walk: a strong transmitter far off and a weak one nearby look the same
+until the strength has changed a good deal. While that's so the answer is
+marked `vague`. Where it wasn't, the area held the target about 90% of the time
+(84 to 90% in the roughest country).
+
+**Cities count as rough ground.** Buildings block and reflect a signal as hills
+and woods do, so downtown streets behave like the 8 dB rows, and open farmland
+or low suburbs like the 4 dB ones. There is nothing to set: how rough it is
+shows in the readings. Telling the estimator beforehand that ground is rough
+gained nothing. Telling it that ground is open made the area up to 45% smaller
+partway through a search, but when that was wrong, what it claimed was right
+76% of the time instead of 84%.
+
+The weak spot is a drive's first few kilometres in rough country: there it held
+the target 65 to 78% of the time, and can settle on a nearby hilltop until more
+readings correct it. And a walk alone can't tell 70 km from 30: for something
+that far off, drive. `python3 tests/test_locate.py --coverage 60` prints the
 whole table. Real ground has yet to be tried.
 
 What helps: go past the target on more than one side. A straight street leaves
@@ -487,8 +504,8 @@ What it can't do: follow a transmitter that moves, tell two on one frequency
 apart, or fix a frequency that's busy with others. The RF gain steps are the
 tuner's nominal ones, and are a decibel or so off.
 
-One estimate takes 0.07 s for a 5 km walk and 0.1 s for a 50 km drive on a
-desktop Mac; a CM4 is several times slower. It's asked at most every 5 s, or
+One estimate takes about 0.1 s for a 5 km walk or a 50 km drive on a desktop
+Mac; a CM4 is several times slower. It's asked at most every 5 s, or
 three times as long as the last one took.
 
 ### Its file
