@@ -81,6 +81,7 @@ sys.path.insert(0, HERE)
 import station as station_conf  # noqa: E402
 import hd as hd_mod  # noqa: E402
 import location as location_conf  # noqa: E402
+import find as find_mod  # noqa: E402
 AUDIO_RATE = 48000
 # A profile's "offset": "auto" (the default) upconverts below
 # upconvert_below_hz when the station has an upconverter (station.json), since
@@ -319,6 +320,16 @@ class Settings:
                 self.squelch = squelch
             self.version += 1
 
+    def set_find_gain(self, db):
+        """The gain a search is using (find.py), whatever gain_auto says."""
+        with self.lock:
+            self.gain_db = float(db)
+
+    def touch(self):
+        """Have the DSP thread look at the settings again."""
+        with self.lock:
+            self.version += 1
+
     def set_auto_gain(self, db):
         """AutoGain's choice, kept unless gain_db was set by hand meanwhile."""
         with self.lock:
@@ -345,6 +356,10 @@ class RtlSource:
     """
 
     ASYNC_BUFS, ASYNC_LEN = 15, 262144
+    # During a search (find.py) a transfer is this long instead, so samples
+    # arrive soon after they are received: 16 kB at 240 kS/s. Still about a
+    # second of them in flight.
+    BRIEF_S, BRIEF_BUFS = 0.034, 30
     PENDING_S = 2.0   # bytes waiting for read_raw beyond this: drop the oldest
 
     def __init__(self, serial):
@@ -391,13 +406,21 @@ class RtlSource:
         self.cond = threading.Condition()
         self.pending = bytearray()
         self.streaming = None      # the async thread, while it runs
+        self.halted = True         # no stream because none was wanted, not because it failed
+        self.brief = False         # short transfers, during a search
+        self.total = 0             # samples received, ever
+        self.read_at = 0           # the number of the first sample read last
+        self.timing = find_mod.SampleClock(1)
         self.overruns = 0          # times read_raw fell PENDING_S behind and lost the oldest
         self._cb = _ASYNC_CB(self._on_data)  # kept: librtlsdr calls it from its thread
 
     def _on_data(self, buf, n, _ctx):
+        now = time.monotonic()
         data = ctypes.string_at(buf, n)
         with self.cond:
             self.pending += data
+            self.total += n // 2
+            self.timing.add(self.total, now)
             limit = int(2 * (self.rate or 2.4e6) * self.PENDING_S)
             if len(self.pending) > limit:
                 del self.pending[:len(self.pending) - limit]
@@ -406,8 +429,8 @@ class RtlSource:
 
     def _stream(self):
         try:
-            r = self.lib.rtlsdr_read_async(self.dev, self._cb, None, self.ASYNC_BUFS,
-                                           self.ASYNC_LEN)
+            bufs, length = self.transfers()
+            r = self.lib.rtlsdr_read_async(self.dev, self._cb, None, bufs, length)
             if r != 0:
                 log("rtlsdr_read_async returned %d" % r)
         finally:
@@ -415,16 +438,41 @@ class RtlSource:
                 self.streaming = None
                 self.cond.notify_all()
 
+    def transfers(self):
+        """(how many USB transfers in flight, bytes in each)."""
+        if not self.brief:
+            return self.ASYNC_BUFS, self.ASYNC_LEN
+        return self.BRIEF_BUFS, max(1, int(round(2 * (self.rate or 240000) * self.BRIEF_S /
+                                                 16384))) * 16384
+
+    def set_brief(self, on):
+        """Short transfers on or off. Streaming restarts if that's a change."""
+        with self.lock:
+            if on != self.brief and self.dev is not None:
+                self._stop_stream()
+                self.brief = on
+
+    def read_time(self):
+        """When the first sample of the last read was received (time.monotonic's)."""
+        with self.cond:
+            return self.timing.time_of(self.read_at)
+
     def _start_stream(self):
         with self.cond:
             if self.streaming is None and self.dev is not None:
+                self.halted = False
                 self.pending = bytearray()
+                self.timing.reset(self.rate or 2.4e6)
                 self.lib.rtlsdr_reset_buffer(self.dev)
                 self.streaming = threading.Thread(target=self._stream, name="rtlsdr", daemon=True)
                 self.streaming.start()
 
     def _stop_stream(self):
-        t = self.streaming
+        # halted first: a read waiting for samples then waits for the stream
+        # to start again, rather than taking this for the dongle failing.
+        with self.cond:
+            self.halted = True
+            t = self.streaming
         if t is not None:
             self.lib.rtlsdr_cancel_async(self.dev)
             t.join(timeout=3)
@@ -483,27 +531,41 @@ class RtlSource:
             r = self.lib.rtlsdr_read_sync(self.dev, buf, 2 * n, ctypes.byref(got))
         if r != 0:
             raise IOError("rtlsdr_read_sync returned %d" % r)
+        with self.cond:
+            if self.timing.rate != self.rate:
+                self.timing.reset(self.rate)
+            self.read_at = self.total
+            self.total += got.value // 2
+            self.timing.add(self.total, time.monotonic())
         return np.frombuffer(buf, np.uint8, got.value)
 
     def _read_async(self, n):
         want = 2 * n
-        if self.streaming is None:
-            if self.dev is None:
-                raise EOFError("closed")
-            self._start_stream()
-        with self.cond:
-            deadline = time.monotonic() + 5.0
-            while len(self.pending) < want:
+        deadline = time.monotonic() + 5.0
+        while True:
+            if self.streaming is None:
+                # The lock: a rate change or a search starting may have stopped
+                # the stream, and must finish before it starts again.
+                with self.lock:
+                    if self.dev is None:
+                        raise EOFError("closed")
+                    self._start_stream()
+            with self.cond:
+                while len(self.pending) < want and self.streaming is not None:
+                    if self.dev is None:
+                        raise EOFError("closed")
+                    if time.monotonic() > deadline:
+                        raise IOError("no samples from the dongle for 5 s")
+                    self.cond.wait(0.5)
+                if len(self.pending) >= want:
+                    self.read_at = self.total - len(self.pending) // 2
+                    out = bytes(self.pending[:want])
+                    del self.pending[:want]
+                    return np.frombuffer(out, np.uint8)
                 if self.dev is None:
                     raise EOFError("closed")
-                if self.streaming is None:
+                if not self.halted:
                     raise IOError("the dongle stopped streaming")
-                if time.monotonic() > deadline:
-                    raise IOError("no samples from the dongle for 5 s")
-                self.cond.wait(0.5)
-            out = bytes(self.pending[:want])
-            del self.pending[:want]
-        return np.frombuffer(out, np.uint8)
 
     def close(self):
         # Streaming stopped first, then under the lock: closing the device
@@ -1555,6 +1617,9 @@ class Receiver:
         self.js8dec = None           # a js8.SlotDecoder, for JS8 decoded by rxd
         self.hd = None               # an hd.Hd, on a WFM profile that may play HD Radio
         self.hd_why = None           # why not, when it doesn't
+        self.find = None             # the find.Finder, in a live rxd
+        self.meter = None            # a find.Meter, only while a search is running
+        self.gain_before = None      # (gain_db, gain_auto) to go back to after it
         self.nrsc5 = hd_mod.find_nrsc5  # () -> nrsc5's path or None; tests replace it
 
     def gain_db_for(self, index):
@@ -1591,6 +1656,8 @@ class Receiver:
             return None, "HD Radio is off for this station."
         if not snap["hd_enabled"]:
             return None, "HD Radio is off for this profile."
+        if self.meter is not None:  # nrsc5 needs a core, and a tuning Find can't measure well
+            return None, "HD Radio is off during a search."
         path = self.nrsc5(st.hd["nrsc5"])
         if path is None:
             return None, hd_mod.NOT_INSTALLED
@@ -1655,7 +1722,7 @@ class Receiver:
                     x = self.src.read(self.block_len())
                     if self.chain.hd:
                         raw = complex_to_cu8(x)
-                x = (x, raw)
+                x = (x, raw, self.received_at(len(x)))
             except EOFError:
                 self.q.put(None)
                 return
@@ -1675,13 +1742,75 @@ class Receiver:
             except queue.Full:
                 self.dropped += 1
 
+    # ------------------------------------------------ a search's readings
+
+    def received_at(self, n):
+        """When the n samples just read began, as unix time. Only a search asks."""
+        if self.meter is None:
+            return None
+        wall = getattr(self.src, "read_wall", None)
+        if wall is not None:    # a source with a time of its own (the synthetic walk)
+            return wall()
+        mono = getattr(self.src, "read_time", lambda: None)()
+        now = time.time()
+        if mono is None:
+            return now - n / self.chain.rate
+        return mono + (now - time.monotonic())
+
+    def wall(self):
+        return getattr(self.src, "wall", time.time)()
+
+    def measure(self, on):
+        """Start or stop taking a search's readings (find.py hears each one)."""
+        if on == (self.meter is not None):
+            return
+        if on:
+            with self.s.lock:
+                self.gain_before = (self.s.gain_db, self.s.gain_auto)
+            meter = find_mod.Meter(self.src.gains(), self.gain_before[0])
+            meter.disturbed(self.wall())
+            self.meter = meter
+        else:
+            self.meter = None
+            db, auto = self.gain_before
+            if self.autogain is not None:
+                self.autogain.key = None   # AutoGain settles afresh
+            with self.s.lock:
+                if not auto and not self.s.gain_auto:
+                    self.s.gain_db = db
+        if hasattr(self.src, "set_brief"):
+            self.src.set_brief(on)
+        self.s.touch()      # HD Radio makes way, or may come back
+
+    def take_reading(self, x, at, snap):
+        """One block's reading, for the search, and the gain it asks for."""
+        meter, sp, rate = self.meter, self.spectrum, self.chain.rate
+        if meter is None or at is None or sp is None:
+            return
+        if self.autogain is not None:
+            self.autogain.key, self.autogain.state = None, "a search sets the gain"
+        c, n, pw = AutoGain.measure(x)
+        clip, rms = c / (2.0 * max(n, 1)), db10(pw / max(n, 1))
+        width = min(snap["bandwidth"], rate) if self.chain.mode != "WFM" else \
+            min(snap["bandwidth"] + 30000.0, 200000.0)   # what its first filter passes
+        r = meter.block(at, n / rate, self.chain.level_db,
+                        find_mod.channel_noise(sp["bins"], rate, width), rms, clip)
+        if r is not None and self.find is not None:
+            self.find.reading(r, snap)
+        new = meter.step(rms, clip, at)
+        if new is not None:
+            self.src.set_gain(new)
+            meter.gain = meter.rule.nearest(new)
+            meter.disturbed(self.wall())
+            self.s.set_find_gain(new)
+
     def dsp(self):
         while not self.stop.is_set():
             x = self.q.get()
             if x is None:
                 self.stop.set()
                 return
-            x, raw = x if isinstance(x, tuple) else (x, None)
+            x, raw, at = x if isinstance(x, tuple) else (x, None, None)
             snap = self.s.snapshot()
             if snap["version"] != self.version:
                 rebuild = (snap["mode"] != self.chain.mode or
@@ -1703,6 +1832,9 @@ class Receiver:
                     snap = self.s.snapshot()
                 self.retune(snap, force=rebuild)
                 self.src.set_gain(snap["gain_db"])  # after a retune, as in start()
+                if self.meter is not None:
+                    self.meter.gain = self.meter.rule.nearest(snap["gain_db"])
+                    self.meter.disturbed(self.wall())
                 self.version = snap["version"]
                 if rebuild:
                     continue  # the block in hand was at the old rate
@@ -1733,11 +1865,13 @@ class Receiver:
                 self.spectrum = self.make_spectrum(x, snap)
                 if self.hd is not None and self.spectrum is not None:
                     self.hd.spectrum(self.spectrum)
+            if self.meter is not None:
+                self.take_reading(x, at, snap)
 
     def auto_gain(self, x, snap):
         """Feed AutoGain a block and make the step it asks for."""
         ag = self.autogain
-        if ag is None:
+        if ag is None or self.meter is not None:  # a search has a gain rule of its own
             return
         if not snap["gain_auto"]:
             ag.key, ag.state = None, "off"
