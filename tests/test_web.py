@@ -271,6 +271,15 @@ class Find(unittest.TestCase):
         # real downtown tiles are full of them; as wide as streets they hide the blocks
         self.assertIn('d === "service" || f.tags.service ? "svc" : "minor"', page())
 
+    def test_the_likeliest_part_stands_out(self):
+        # several times stronger than the rest of the area, and with an edge of its own
+        html = page()
+        rest, core = [[float(x) for x in re.search(r"globalAlpha = vague \? ([\d.]+) : ([\d.]+); g\.fill\(F\.area\.%s" % k, html).groups()]
+                      for k in ("outline", "core")]
+        for a, b in zip(rest, core):
+            self.assertGreater(b, 3 * a)
+        self.assertIn("solid.stroke(F.area.core, 2, F_CORE)", html)
+
     def test_the_switch_question_leaves_the_map_alone(self):
         ask = re.search(r"\nfunction renderAsk\(\) \{.*?\n\}\n", page(), re.S)[0]
         self.assertIn('view === "find" && (F.pre || (!!F.doc && F.doc.state !== "idle"))', ask)

@@ -3844,7 +3844,7 @@ const F = {avail: null, ver: undefined, on: false, doc: null, id: null, seq: 0, 
   layer: load("findLayer") || "", maps: null, mapsTimer: 0, mapsBusy: false, bare: false, cAsk: false, cOn: false, cDeg: null, cAt: -1e9, cDrawn: -1e9, cRaw: null};
 const V = {x: 0, y: 0, s: 0.35, rot: 0, mx: 0, my: 0}, T = {x: 0, y: 0, s: 0.35, rot: 0, mx: 0, my: 0};
 const fCan = $("fCan"), fMapEl = $("fMap"), fg = fCan.getContext("2d");
-const F_ORANGE = "#e07410", F_TRACK = "#1f6f5c", F_WHITE = "#ffffff", F_INK = "#15191f";
+const F_ORANGE = "#e07410", F_CORE = "#8A3D00", F_TRACK = "#1f6f5c", F_WHITE = "#ffffff", F_INK = "#15191f";
 const fPhone = /iPhone|iPod|Android.+Mobile/.test(navigator.userAgent);
 function num(x) { return typeof x === "number" && isFinite(x); }
 function fPlace(p) { return !!p && num(p.lat) && num(p.lon) && Math.abs(p.lat) < 85 && Math.abs(p.lon) <= 180; }
@@ -4477,10 +4477,13 @@ function fDrawSearch(g, C, d) {
   g.save(); fTransform(g, d); g.lineJoin = "round"; g.lineCap = "round";
   if (F.area) {
     g.fillStyle = F_ORANGE;
-    // lighter while it's vague: then it covers most of the map you walk by
-    const thin = F.doc && F.doc.area && F.doc.area.vague ? 0.5 : 1;
-    g.globalAlpha = 0.2 * thin; g.fill(F.area.outline, "evenodd");
-    g.globalAlpha = 0.32 * thin; g.fill(F.area.core, "evenodd");
+    // The likeliest part has to stand out at a glance, outdoors: far stronger than
+    // the rest, and with an edge of its own. The rest is paler while it's vague,
+    // since it then covers most of the map you walk by.
+    const vague = F.doc && F.doc.area && F.doc.area.vague;
+    g.globalAlpha = vague ? 0.08 : 0.14; g.fill(F.area.outline, "evenodd");
+    g.globalAlpha = vague ? 0.42 : 0.55; g.fill(F.area.core, "evenodd");
+    g.globalAlpha = 1; solid.stroke(F.area.core, 4, F_WHITE); solid.stroke(F.area.core, 2, F_CORE);
     g.globalAlpha = 1; solid.stroke(F.area.outline, 7, F_WHITE); solid.stroke(F.area.outline, 3.5, F_ORANGE);
   }
   if (F.path) { solid.stroke(F.path, 7, F_WHITE); solid.stroke(F.path, 4, F_TRACK); }
@@ -4508,8 +4511,12 @@ function fDrawSearch(g, C, d) {
     }
   }
   if (F.centre && F.area) {
-    const c = fScreen(F.centre[0], F.centre[1]), b = room(c[0], c[1] + 5, 88, 16);
-    if (b) { busy.push(b); fWords(g, C, "Likely area", c[0], c[1] + 5, "700 15px " + FONT_TEXT); }
+    // over or under an area that's small on screen: on it, the words would hide it
+    const c = fScreen(F.centre[0], F.centre[1]), at = [[c[0], c[1] + 5]];
+    let l = Infinity, r = -Infinity, t = Infinity, u = -Infinity;
+    for (const p of F.area.pts) { const q = fScreen(p[0], p[1]); l = Math.min(l, q[0]); r = Math.max(r, q[0]); t = Math.min(t, q[1]); u = Math.max(u, q[1]); }
+    if (Math.max(r - l, u - t) < 0.65 * Math.min(F.w, F.h)) { at.length = 0; at.push([(l + r) / 2, t - 10], [(l + r) / 2, u + 20]); }
+    for (const [x, y] of at) { const b = room(x, y, 88, 16); if (b) { busy.push(b); fWords(g, C, "Likely area", x, y, "700 15px " + FONT_TEXT); break; } }
   }
   if (me) {
     const h = fHeading(), lost = !fHasFix() && !!F.doc && F.doc.state !== "idle";
