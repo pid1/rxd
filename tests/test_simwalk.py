@@ -110,6 +110,8 @@ class WholeChain(unittest.TestCase):
         try:
             rx.find.act("start")
             t0 = src.t
+            # a while: at this speed most positions are too old to show
+            self.wait(lambda: rx.find.status()["position"], 60)
             self.wait(lambda: src.t - t0 > minutes * 60 or rx.error, 240)
             self.assertIsNone(rx.error)
             going = rx.find.status()
@@ -128,7 +130,6 @@ class WholeChain(unittest.TestCase):
             going, st, src = self.search("walk", 25, 3)
         said = json.dumps([self.error, {k: v for k, v in st.items() if k != "area"}])
         self.assertEqual(going["state"], "running")
-        self.assertIsNotNone(going["position"], said)
         self.assertIsNotNone(st["area"], said)
         lat, lon = src.place(src.tx, src.ty)
         self.assertTrue(inside(st["area"]["outline"], lon, lat), (st["area"]["km2"], said))
