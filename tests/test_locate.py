@@ -167,6 +167,32 @@ class Evidence(unittest.TestCase):
         self.assertTrue(0 <= a["agree"] <= 1)
 
 
+class Sharpness(unittest.TestCase):
+    """A likely spot metres wide and a small chance of somewhere far off, at
+    once: neither may blur the other."""
+
+    def test_past_the_door_and_away(self):
+        rng = np.random.default_rng(3)
+        x = np.arange(-540, 400, 5.0)
+        xy = np.column_stack([x, np.full(len(x), 11.0)])
+        for keep in range(60, len(x), 12):
+            p = readings(xy[:keep], (0.0, 0.0))
+            p[:, 2] += rng.normal(0, 4, keep)
+            a = locate.estimate(p)
+            self.assertGreater(a["km2"], 0.0005)
+            for name in ("outline", "core"):
+                self.assertTrue(a[name], (keep, name))
+            drawn = sum(locate.ring_area(r) for r in a["outline"]) / 1e6
+            self.assertGreater(drawn, 0.5 * a["km2"], keep)
+            self.assertTrue(locate.inside(a["outline"], 0, 0), keep)
+
+    def test_one_cell_has_a_ring_its_own_size(self):
+        z = np.full((9, 9), -50.0)
+        z[4, 4] = 3.0
+        r, = locate.rings(z, 2.99)
+        self.assertTrue(0.3 < locate.ring_area(r) < 1.5)
+
+
 class Outlines(unittest.TestCase):
     def test_a_disc_and_a_hole(self):
         y, x = np.mgrid[0:60, 0:60]

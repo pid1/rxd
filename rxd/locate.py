@@ -92,6 +92,9 @@ def score(gx, gy, cell, b):
     """Log likelihood of a transmitter at each candidate (gx, gy), whose cells
     are cell metres across, given places b."""
     out = np.empty(len(gx))
+    # 5 m up, and no nearer than a candidate cell is sharp or than a place, a
+    # whole ground cell averaged, can come to it
+    soft = np.float32(25 + cell * cell / 12 + ground_cell(b[:, :2]) ** 2 / 20)
     hard = b[:, 3] > 0.5
     step = max(1, 400000 // len(b))
     r = b[~hard, 2].astype(np.float32)
@@ -100,8 +103,7 @@ def score(gx, gy, cell, b):
     for i in range(0, len(gx), step):
         dx = gx[i:i + step, None].astype(np.float32) - b[None, :, 0].astype(np.float32)
         dy = gy[i:i + step, None].astype(np.float32) - b[None, :, 1].astype(np.float32)
-        # 5 m up, and no nearer than a candidate cell is sharp
-        fall = 5 * np.log10(dx * dx + dy * dy + np.float32(25 + cell * cell / 12))
+        fall = 5 * np.log10(dx * dx + dy * dy + soft)
         f = fall[:, ~hard]
         fm = f.mean(axis=1)
         f = f - fm[:, None]
@@ -143,33 +145,84 @@ def level(logp, area, share):
     return float(logp[o[min(int(np.searchsorted(c, share * c[-1])), len(o) - 1)]])
 
 
+def window(x, y, size, pick):
+    """(x0, y0, width) of a square around the picked cells, and a bit over."""
+    x0, x1 = (x[pick] - 1.5 * size[pick]).min(), (x[pick] + 1.5 * size[pick]).max()
+    y0, y1 = (y[pick] - 1.5 * size[pick]).min(), (y[pick] + 1.5 * size[pick]).max()
+    w = max(x1 - x0, y1 - y0)
+    return (x0 + x1 - w) / 2, (y0 + y1 - w) / 2, w
+
+
+def blur(lp, n, cell, ground):
+    """Each cell as likely as the likeliest within half a ground cell of it:
+    readings averaged over that much ground can't place anything closer."""
+    reach = int(round(ground / 2 / cell + 0.2))
+    if reach < 1:
+        return lp
+    from scipy import ndimage
+    return ndimage.maximum_filter(lp.reshape(n, n), 2 * reach + 1, mode="nearest").ravel()
+
+
 def posterior(b):
-    """(x0, y0, cell, log density [ny, nx], log densities and areas outside it)
-    of the target's position: a fine grid over the part that matters."""
+    """Cells covering everywhere the target could be: (x, y, size, log
+    density), small where the probability is and large where it isn't."""
     lo, hi = b[:, :2].min(axis=0), b[:, :2].max(axis=0)
     mid, extent = (lo + hi) / 2, float((hi - lo).max())
-    near = extent / 2 + NEAR
+    near, ground = extent / 2 + NEAR, ground_cell(b[:, :2])
     half, grids, inner = extent / 2 + 400.0, [], 0.0
     while True:
         gx, gy, cell = square(mid, min(half, REACH), WIDE)
         keep = np.maximum(abs(gx - mid[0]), abs(gy - mid[1])) >= inner
         gx, gy = gx[keep], gy[keep]
-        grids.append((gx, gy, score(gx, gy, cell, b) + prior(gx, gy, mid, near),
-                      np.full(len(gx), cell)))
+        grids.append((gx, gy, np.full(len(gx), cell),
+                      score(gx, gy, cell, b) + prior(gx, gy, mid, near)))
         if half >= REACH:
             break
         inner, half = half, half * 2
-    gx, gy, lp, size = (np.concatenate(c) for c in zip(*grids))
-    top = level(lp, size ** 2, 0.985)
-    k = lp >= top
-    x0, x1 = (gx[k] - 1.5 * size[k]).min(), (gx[k] + 1.5 * size[k]).max()
-    y0, y1 = (gy[k] - 1.5 * size[k]).min(), (gy[k] + 1.5 * size[k]).max()
-    cell = max(max(x1 - x0, y1 - y0) / FINE, CELL_MIN)
-    nx, ny = int(math.ceil((x1 - x0) / cell)), int(math.ceil((y1 - y0) / cell))
-    fx, fy = np.meshgrid(x0 + (np.arange(nx) + 0.5) * cell, y0 + (np.arange(ny) + 0.5) * cell)
-    fine = score(fx.ravel(), fy.ravel(), cell, b) + prior(fx.ravel(), fy.ravel(), mid, near)
-    out = (gx < x0) | (gx > x0 + nx * cell) | (gy < y0) | (gy > y0 + ny * cell)
-    return x0, y0, cell, fine.reshape(ny, nx), lp[out], size[out] ** 2
+    x, y, size, lp = (np.concatenate(c) for c in zip(*grids))
+    # Finer cells where they'd show: over all that matters, then, as that can
+    # reach a long way off, over the likeliest part alone.
+    for share in (0.985, 0.9, 0.5, 0.5):
+        pick = lp >= level(lp, size ** 2, share)
+        x0, y0, w = window(x, y, size, pick)
+        n = int(math.ceil(w / max(w / FINE, CELL_MIN)))
+        if w / n > 0.7 * size[pick].min():
+            continue
+        gx, gy, cell = square((x0 + w / 2, y0 + w / 2), w / 2, n)
+        out = (x < x0) | (x > x0 + w) | (y < y0) | (y > y0 + w)
+        new = blur(score(gx, gy, cell, b) + prior(gx, gy, mid, near), n, cell, ground)
+        x, y = np.concatenate([x[out], gx]), np.concatenate([y[out], gy])
+        size = np.concatenate([size[out], np.full(len(gx), cell)])
+        lp = np.concatenate([lp[out], new])
+    return x, y, size, lp
+
+
+def picture(x, y, size, lp, pick):
+    """(x0, y0, cell, log density [n, n]) of the picked cells and what's around
+    them, on one even grid for drawing: each square shows the most of any
+    cell in it, so a small likely spot is never lost between squares."""
+    x0, y0, w = window(x, y, size, pick)
+    n = min(max(int(math.ceil(w / size[pick].min())), 1), FINE)
+    cell, z = w / n, np.full((n, n), -np.inf)
+    # large cells first, over the squares they cover, then smaller ones on top
+    for s in np.unique(size)[::-1]:
+        k = np.flatnonzero((size == s) & (abs(x - x0 - w / 2) < (w + s) / 2) &
+                           (abs(y - y0 - w / 2) < (w + s) / 2))
+        if s > 1.01 * cell:
+            at = (np.arange(n) + 0.5) * cell
+            for i in k:
+                cols = np.flatnonzero(abs(x0 + at - x[i]) <= s / 2)
+                rows = np.flatnonzero(abs(y0 + at - y[i]) <= s / 2)
+                if len(cols) and len(rows):
+                    z[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1] = lp[i]
+        else:
+            i, j = ((x[k] - x0) / cell).astype(int), ((y[k] - y0) / cell).astype(int)
+            ok = (i >= 0) & (i < n) & (j >= 0) & (j < n)
+            i, j, k = i[ok], j[ok], k[ok]
+            fresh = np.full((n, n), -np.inf)
+            np.maximum.at(fresh, (j, i), lp[k])
+            z = np.where(fresh > -np.inf, fresh, z)
+    return x0, y0, cell, z
 
 
 # ----------------------------------------------------------------- outlines
@@ -183,7 +236,11 @@ _WALK = {1: ((0, 3),), 2: ((1, 0),), 3: ((1, 3),), 4: ((2, 1),), 6: ((2, 0),), 7
 def rings(z, at):
     """Closed rings around where z >= at, in cells from the first cell's
     centre, the inside on the left (so holes run clockwise)."""
-    z = np.pad(np.maximum(z - at, -6.0), 1, constant_values=-6.0)
+    # No steeper outside than in, so that one likely cell alone has a ring
+    # about its own size.
+    z = z - at
+    low = -min(6.0, max(float(z.max()), 1e-6))
+    z = np.pad(np.maximum(z, low), 1, constant_values=low)
     inside = z >= 0
     case = (inside[:-1, :-1] * 1 + inside[:-1, 1:] * 2 + inside[1:, 1:] * 4 + inside[1:, :-1] * 8)
     go = {}
@@ -257,12 +314,11 @@ def inside(rs, x, y):
 # ----------------------------------------------------------------- an answer
 
 def main_part(z, at):
-    """The cells of the likeliest single piece of where z >= at."""
+    """Where, on the picture, the likeliest single piece of z >= at is."""
     from scipy import ndimage
     lab, n = ndimage.label(z >= at, structure=np.ones((3, 3)))
     w = np.exp(z - z.max())
-    best = 1 + int(np.argmax(ndimage.sum(w, lab, range(1, n + 1))))
-    return np.where(lab == best, w, 0.0)
+    return lab == 1 + int(np.argmax(ndimage.sum(w, lab, range(1, n + 1))))
 
 
 def estimate(points, here=None):
@@ -271,28 +327,30 @@ def estimate(points, here=None):
     b = places(points)
     if len(b) < MIN_PLACES or (b[:, 3] < 0.5).sum() < 3:
         return None
-    x0, y0, cell, z, rest, rest_area = posterior(b)
-    lp = np.concatenate([z.ravel(), rest])
-    area = np.concatenate([np.full(z.size, cell ** 2), rest_area])
-    out = {"cell_m": cell, "places": len(b)}
+    x, y, size, lp = posterior(b)
+    out = {"places": len(b)}
     for name, share in (("outline", 0.9), ("core", 0.5)):
-        at = min(level(lp, area, share), float(z.max()) - 1e-9)
-        rs = [r for r in rings(z, at)]
+        at = level(lp, size ** 2, share)
+        pick = lp >= at
+        x0, y0, cell, z = picture(x, y, size, lp, pick)
+        rs = rings(z, at)
         whole = sum(ring_area(r) for r in rs)
         # specks under 1% of it only clutter a map
         rs = [simplify(r, 0.3) for r in rs if abs(ring_area(r)) >= 0.01 * whole]
-        out[name] = [[(x0 + (x + 0.5) * cell, y0 + (y + 0.5) * cell) for x, y in r] for r in rs]
+        out[name] = [[(x0 + (i + 0.5) * cell, y0 + (j + 0.5) * cell) for i, j in r] for r in rs]
         if share == 0.9:
-            out["km2"] = whole * cell ** 2 / 1e6
-            w = main_part(z, at)
-    gx = x0 + (np.arange(z.shape[1]) + 0.5) * cell
-    gy = y0 + (np.arange(z.shape[0]) + 0.5) * cell
-    out["center"] = (float((w.sum(axis=0) * gx).sum() / w.sum()),
-                     float((w.sum(axis=1) * gy).sum() / w.sum()))
+            out["km2"], out["cell_m"] = float((size[pick] ** 2).sum()) / 1e6, cell
+            n = len(z)
+            main = pick.copy()
+            main[pick] = main_part(z, at)[
+                np.clip(((y[pick] - y0) / cell).astype(int), 0, n - 1),
+                np.clip(((x[pick] - x0) / cell).astype(int), 0, n - 1)]
+    p = np.exp(lp - lp.max()) * size ** 2
+    out["center"] = (float((p * x)[main].sum() / p[main].sum()),
+                     float((p * y)[main].sum() / p[main].sum()))
     # A direction means something when most of the probability lies that way.
     hx, hy = here if here is not None else b[-1, :2]
-    p = np.exp(z - z.max())
-    dx, dy = gx[None, :] - hx, gy[:, None] - hy
+    dx, dy = x - hx, y - hy
     d = np.hypot(dx, dy) + 1e-6
     out["agree"] = float(np.hypot((p * dx / d).sum(), (p * dy / d).sum()) / p.sum())
     return out
