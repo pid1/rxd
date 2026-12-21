@@ -2682,6 +2682,9 @@ class App:
                 g.bad, self.url, s["why"]), w - 2, g), "err")
         elif st.get("error"):
             scr.put(y, 1, clip("rxd: %s" % st["error"], w - 2, g), "err")
+        elif (st.get("sdr") or {}).get("fallback"):
+            scr.put(y, 1, clip(g.text("%s %s" % (g.drop, st["sdr"].get("reason") or
+                                                 "On the fallback radio.")), w - 2, g), "warn")
 
     def draw_note(self, scr, s, y, what):
         """The note above a picker for a view the receiver isn't in."""

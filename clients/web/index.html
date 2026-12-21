@@ -533,6 +533,7 @@ body[data-view=find] .wrap>.kp,body[data-view=find] .wrap>.banner,body[data-view
 <div id="hiu" class="kp" hidden><div class="kpt"><p id="hiuW" class="lc">Upconverter</p><p id="hiuS"></p></div></div>
 <div id="down" class="banner" role="alert" hidden>✕ Disconnected from rxd. Retrying.</div>
 <div id="err" class="banner" role="alert" hidden></div>
+<div id="fallback" class="banner" role="status" hidden></div>
 <div id="sw" class="banner sw" role="status" aria-live="polite" hidden><span><span id="swT"></span><span id="swS" class="sub"></span></span></div>
 <div id="swErr" class="banner" role="alert" hidden><span id="swErrT"></span><button type="button" class="btn" id="swErrOk">OK</button></div>
 <div id="flip" class="banner" role="alert" hidden><span id="flipT"></span><button type="button" class="btn pri" id="flipOk">✓ Done, it's flipped</button></div>
@@ -1071,6 +1072,10 @@ function applyStatus(s) {
 
   // receiver
   if (s.error) { $("err").hidden = false; setText($("err"), "✕ rxd error: " + s.error); } else $("err").hidden = true;
+  // on the station's fallback dongle: say so, and what it can't do
+  const fb = s.sdr && s.sdr.fallback;
+  $("fallback").hidden = !fb;
+  if (fb) setText($("fallback"), "▲ " + (s.sdr.reason || "On the fallback radio."));
   // stalled: no new block for 1.5 s. Counted in time, not replies: a burst of
   // tuning replies inside one 100 ms block isn't a stall.
   if (s.blocks !== lastBlocks) { lastBlocks = s.blocks; blocksAt = now(); }

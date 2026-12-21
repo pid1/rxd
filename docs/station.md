@@ -24,7 +24,7 @@ the speaker, and any profiles of its own. rxd and `radio` both read it.
 {
   "call": "KA1PID",
   "grid": "EN52lk",
-  "sdr": {"serial": "57818712"},
+  "sdr": {"serial": "57818712", "fallback_serial": "25120901"},
   "upconverter": {"name": "Ham It Up", "hz": 125000000, "below_hz": 30000000, "switch": true},
   "sink": "Built-in Audio",
   "gps": {"enabled": true, "gpsd": "127.0.0.1:2947"},
@@ -43,6 +43,7 @@ the speaker, and any profiles of its own. rxd and `radio` both read it.
 | `call` | string | none | The callsign WSPR spots are reported as, and the map's centre station. Upper-cased. |
 | `grid` | string | none | The Maidenhead grid, 4 or 6 characters (`EN52` or `EN52lk`): the map's centre, the sun's position for the band plan, and the WSPR report's locator, when the GPS has no grid (below). |
 | `sdr.serial` | string | `""` | The RTL-SDR's serial number (`rtl_test` lists it). rxd opens that dongle however the USB enumerated, and says so plainly when it's missing. Empty: the first one found. |
+| `sdr.fallback_serial` | string | `""` | The RTL-SDR to use when `sdr.serial` isn't plugged in: [the fallback dongle](#the-fallback-dongle), below. Empty: none, and rxd then stops when `sdr.serial` is missing. |
 | `upconverter` | object or null | null | An upconverter in front of the dongle, below. null or absent: none, so `"offset": "auto"` never upconverts. |
 | `upconverter.name` | string | `upconverter` | What to call it: "Flip the Ham It Up to BYPASS". |
 | `upconverter.hz` | number | 125000000 | Its offset, Hz. 0 is the same as no upconverter. |
@@ -59,6 +60,26 @@ the speaker, and any profiles of its own. rxd and `radio` both read it.
 
 `$RXD_CALL` and `$RXD_GRID`, when set (in rxd.env, say), win over `call` and
 `grid`, and `$RXD_GPSD` (`HOST:PORT`, or `off`) over `gps`.
+
+## The fallback dongle
+
+With `sdr.fallback_serial` set (a second RTL-SDR built into the machine, say),
+rxd uses that one when `sdr.serial` isn't plugged in. It waits 3 seconds for
+the usual one first, in case USB is slow at start-up.
+
+- **No upconverter:** the station's upconverter is in front of the usual
+  dongle, so on the fallback everything goes direct and there's no switch to
+  confirm. An R820T or R828D tunes no lower than about 24 MHz: CB and up work,
+  and the HF bands and AM broadcast hear nothing.
+- **It says so:** a line in the web UI and rxd-tui, a warning from `radio`, and
+  the status's `sdr` ([API.md](API.md)).
+- **The band plan is off,** so what a different radio and antenna hear doesn't
+  teach it.
+- **If the usual dongle is unplugged** while rxd runs, systemd restarts rxd and
+  it comes back on the fallback.
+- **To go back,** plug the usual one in and run `radio resume`, or pick any
+  profile. rxd doesn't move back by itself while you listen.
+- A profile whose own `rtl.serial` names another dongle doesn't fall back.
 
 ## The switch
 

@@ -400,8 +400,10 @@ def decoder(p):
     return p.get("decoder")
 
 
-def summary(name, p, mhz=None, desc=None):
-    if STATION.upconverter_name:
+def summary(name, p, mhz=None, desc=None, fallback=False):
+    if fallback:
+        path = "fallback radio"
+    elif STATION.upconverter_name:
         path = "%s %s" % (STATION.upconverter_name,
                           "upconvert" if upconverting(p) else "bypass")
     else:
@@ -587,6 +589,11 @@ def save_running(name):
     return True
 
 
+def on_fallback(st):
+    """Whether rxd (status st) is on the station's fallback dongle."""
+    return bool(((st or {}).get("sdr") or {}).get("fallback"))
+
+
 def switch_side(name, target, prev, resume):
     """For a profile on the other side of a switch only a person can flip, ask
     the person to flip it and confirm (which records the new position), or
@@ -619,17 +626,20 @@ def switch(name, resume=False):
     prev = active()
     target = profile(name)
     unit_name(name)  # a name rxd cannot be started on fails before anything stops
-    switch_side(name, target, prev, resume)
+    st = rxd_status()
+    fallback = on_fallback(st)
+    if not fallback:   # the fallback dongle has no upconverter, so no switch to flip
+        switch_side(name, target, prev, resume)
 
     # Re-running the profile already playing changes nothing: a restart would
     # throw away tuning done live over HTTP. rxd's own idea of its profile
-    # guards against an instance started for some other name.
-    st = rxd_status()
-    same = prev == name and st is not None and st.get("profile", name) == name
+    # guards against an instance started for some other name. On the fallback
+    # dongle it does restart: that's how rxd goes back to the usual one.
+    same = prev == name and st is not None and st.get("profile", name) == name and not fallback
 
     # Save the profile being left, so coming back resumes it. Resuming at
-    # login has nothing current to save.
-    if prev and st is not None and not resume and not same:
+    # login has nothing current to save, unless it's to leave the fallback.
+    if prev and st is not None and (fallback or not resume) and not same:
         save_into(prev, st)
         target = profile(name)
 
@@ -644,7 +654,10 @@ def switch(name, resume=False):
     elif decoder(target) == "wspr":
         check_clock("WSPR")
 
-    print(summary(name, target))
+    st = rxd_status()
+    if on_fallback(st):
+        say(st["sdr"].get("reason") or "on the fallback dongle", "warning" if resume else None)
+    print(summary(name, target, fallback=on_fallback(st)))
 
 
 # ------------------------------------------------------------- extensions

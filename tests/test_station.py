@@ -10,7 +10,10 @@ import json
 import os
 import sys
 import tempfile
+import threading
+import time
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _paths  # noqa: E402  rxd/ and clients/tui/ on sys.path
@@ -153,6 +156,170 @@ class InRxd(StationEnv):
         self.assertEqual(rxd.station_id(), ("KA1PID", "EN52lk"))
         self.write({"call": "W1AW", "grid": "FN31pr"})
         self.assertEqual(rxd.station_id(), ("W1AW", "FN31pr"))
+
+
+class FakeLib:
+    """librtlsdr, as far as opening a dongle goes: .serials are plugged in."""
+
+    class Fn:
+        def __init__(self, fn):
+            self.fn = fn
+
+        def __call__(self, *a):
+            return self.fn(*a)
+
+    def __init__(self, serials, later=()):
+        self.serials, self.later, self.opened, self.looks = list(serials), list(later), None, 0
+
+    def count(self):
+        self.looks += 1
+        if self.looks > 2 and self.later:   # slow to enumerate
+            self.serials += self.later
+            self.later = []
+        return len(self.serials)
+
+    def strings(self, i, _maker, _product, serial):
+        serial.value = self.serials[i].encode()
+        return 0
+
+    def open(self, _dev, i):
+        self.opened = self.serials[i]
+        return 0
+
+    def __getattr__(self, name):
+        fn = {"rtlsdr_get_device_count": self.count,
+              "rtlsdr_get_device_usb_strings": self.strings,
+              "rtlsdr_open": self.open}.get(name, lambda *a: 0)
+        self.__dict__[name] = FakeLib.Fn(fn)
+        return self.__dict__[name]
+
+
+class Fallback(StationEnv):
+    """sdr.fallback_serial: the dongle to use when the usual one is missing."""
+    DOC = dict(FULL, sdr={"serial": "57818712", "fallback_serial": "25120901"})
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(rxd.use_fallback, False)
+
+    def open(self, serials, *args, later=()):
+        lib = FakeLib(serials, later)
+        with unittest.mock.patch.object(rxd.ctypes, "CDLL", lambda _p: lib), \
+                unittest.mock.patch.object(rxd.ctypes.util, "find_library", lambda _n: "x"), \
+                unittest.mock.patch.object(rxd.RtlSource, "FALLBACK_WAIT_S", 1.0), \
+                unittest.mock.patch.object(rxd.time, "sleep", lambda _s: None):
+            src = rxd.RtlSource(*args)
+        self.assertEqual(lib.opened, src.serial or serials[0])
+        return src
+
+    def test_the_station_file(self):
+        self.write(self.DOC)
+        self.assertEqual(rxd.station().fallback_serial, "25120901")
+        self.write(FULL)
+        self.assertEqual(rxd.station().fallback_serial, "")
+        self.write(dict(FULL, sdr={"serial": "1", "fallback_serial": []}))
+        self.assertIn("sdr.fallback_serial must be a string", rxd.station().problems)
+
+    def test_the_usual_dongle_wins_when_it_is_there(self):
+        src = self.open(["25120901", "57818712"], "57818712", "25120901")
+        self.assertEqual((src.serial, src.fallback), ("57818712", False))
+        self.assertIsNone(rxd.sdr_status(src, 7e6)["reason"])
+
+    def test_the_usual_dongle_slow_to_enumerate(self):
+        src = self.open(["25120901"], "57818712", "25120901", later=["57818712"])
+        self.assertEqual((src.serial, src.fallback), ("57818712", False))
+
+    def test_the_fallback_when_it_is_missing(self):
+        src = self.open(["9", "25120901"], "57818712", "25120901")
+        self.assertEqual((src.serial, src.wanted, src.fallback), ("25120901", "57818712", True))
+        doc = rxd.sdr_status(src, 93.3e6)
+        self.assertEqual((doc["serial"], doc["wanted"], doc["fallback"]),
+                         ("25120901", "57818712", True))
+        self.assertIn("SN 57818712 isn't plugged in", doc["reason"])
+        self.assertNotIn("Can't hear", doc["reason"])
+        self.assertIn("Can't hear 7.078 MHz", rxd.sdr_status(src, 7.078e6)["reason"])
+
+    def test_neither_or_no_fallback_stops_and_says_which(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.open(["9"], "57818712", "25120901")
+        self.assertIn("57818712 is not plugged in, nor is the fallback, SN 25120901", str(cm.exception))
+        with self.assertRaises(SystemExit) as cm:
+            self.open(["25120901"], "57818712")
+        self.assertEqual(str(cm.exception), "rxd: dongle SN 57818712 is not plugged in")
+
+    def test_on_the_fallback_there_is_no_upconverter(self):
+        self.write(self.DOC)
+        s = rxd.Settings(dict(JS8))
+        self.assertEqual(s.snapshot()["upconverter"], 125e6)
+        rxd.use_fallback()
+        s.apply_profile(dict(JS8, upconverter_hz=120e6))   # the profile's own too
+        self.assertEqual(s.snapshot()["upconverter"], 0.0)
+        self.assertIsNone(rxd.station_status()["upconverter"])
+        self.assertIsNone(rxd.switch_position())
+        self.write(dict(self.DOC, grid="EM12"))   # still so when the file changes
+        self.assertIsNone(rxd.station().upconverter)
+
+
+class Streaming(unittest.TestCase):
+    """RtlSource's stream against a librtlsdr that streams from its own thread."""
+
+    class Lib(FakeLib):
+        def __init__(self):
+            super().__init__(["1"])
+            self.cancel, self.runs, self.dead = threading.Event(), 0, False
+
+        def __getattr__(self, name):
+            fn = {"rtlsdr_read_async": self.run, "rtlsdr_cancel_async": self.stop}.get(name)
+            if fn is None:
+                return super().__getattr__(name)
+            self.__dict__[name] = FakeLib.Fn(fn)
+            return self.__dict__[name]
+
+        def run(self, _dev, cb, *_a):
+            self.runs += 1
+            self.cancel.clear()
+            while not self.cancel.wait(0.01) and not self.dead:
+                cb(self.buf, len(self.buf), None)
+            return -5 if self.dead else 0
+
+        def stop(self, _dev):
+            self.cancel.set()
+            return 0
+
+    def source(self):
+        lib = self.Lib()
+        lib.buf = (rxd.ctypes.c_ubyte * 1024)()
+        with unittest.mock.patch.object(rxd.ctypes, "CDLL", lambda _p: lib), \
+                unittest.mock.patch.object(rxd.ctypes.util, "find_library", lambda _n: "x"):
+            src = rxd.RtlSource("1")
+        src.dev = 1   # opened
+        src.set_rate(1488375)
+        self.addCleanup(src.close)
+        return src, lib
+
+    def test_a_rate_change_does_not_fail_the_read_waiting(self):
+        src, lib = self.source()
+        got = []
+
+        def read():
+            try:
+                got.append(len(src.read_raw(100000)))   # about 2 s of the fake's bytes
+            except Exception as e:  # noqa: BLE001
+                got.append(e)
+        t = threading.Thread(target=read, daemon=True)
+        t.start()
+        time.sleep(0.2)
+        src.set_rate(240000)
+        t.join(10)
+        self.assertEqual(got, [200000])
+        self.assertEqual(lib.runs, 2)
+
+    def test_a_dongle_that_dies_still_fails_the_read(self):
+        src, lib = self.source()
+        src.read_raw(512)
+        lib.dead = True
+        with self.assertRaises(IOError):
+            src.read_raw(10 ** 6)
 
 
 class InRadio(StationEnv):

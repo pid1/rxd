@@ -1641,6 +1641,16 @@ class Drawing(unittest.TestCase):
             self.assertNotIn("Ham It Up", text, view)
             self.assertNotIn("Flip", text, view)
 
+    def test_the_fallback_dongle_is_said(self):
+        app = app_on("noaa")
+        self.assertNotIn("Fallback", frame(app, 24, 100).text())
+        app.p.status["sdr"] = {"serial": "2", "wanted": "1", "fallback": True,
+                               "reason": "Fallback radio (SN 2), no upconverter: SN 1 isn't plugged in."}
+        for view in ("manual", "listen", "digital"):
+            app.view = view
+            app.message = None
+            self.assertIn("Fallback radio (SN 2)", frame(app, 24, 100).text(), view)
+
     def test_tiny_and_odd_sizes(self):
         self.assertIn("too small", frame(app_on("40m"), 8, 20).text())
         for name in ("ghostnet", "wspr", "noaa", "fm-105.3", "40m"):
