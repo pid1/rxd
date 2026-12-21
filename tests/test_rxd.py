@@ -465,6 +465,11 @@ class Control(unittest.TestCase):
         self.assertEqual(self.api("POST", "/api/tune", {"volume": 0})[1]["volume"], 0.0)
         self.api("POST", "/api/tune", {"freq": 7078000})
 
+    def test_speaker_status_names_the_machine(self):
+        self.assertIsNone(rxd.speaker_status(rxd.NullSink()))
+        pulse = rxd.PulseSink.__new__(rxd.PulseSink)     # no audio server here
+        self.assertEqual(rxd.speaker_status(pulse), {"host": rxd.socket.gethostname()})
+
     def test_status_lists_gains(self):
         self.assertEqual(self.api("GET", "/api/status")[1]["gains"], [0.0, 3.7, 16.6, 37.2])
         self.assertEqual(self.api("GET", "/api/status")[1]["upconvert_below_hz"], 30e6)

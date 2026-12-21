@@ -40,7 +40,7 @@ It is receive only. Nothing in it transmits. It runs on a Raspberry Pi CM4 (it w
 - **Maps the stations it hears** on offline tiles, with great-circle paths. A station sits at the centre of the grid it sent, or where the offline callsign database places it.
 - **Finds a transmitter.** Tune to it, press start in Find and walk or drive. rxd measures its strength against your GPS track and draws the area it's probably in, which shrinks as you go, over street, terrain or aerial maps you downloaded beforehand. Nothing to point, nothing to press. See [how it works and how far to trust it](docs/reference.md#find).
 - **Sets its own RF gain** from the raw IQ, and cleans up the audio for listening: squelch, hum filter, noise reduction, even loudness and a limiter. The decoders always get the audio untouched.
-- **Plays to your phone.** The web UI streams the audio to the browser (in its Listen and Manual views), and `rxd-tui` plays it on the machine it runs on. Muting the receiver's own speaker never silences the stream.
+- **Plays to your phone.** The web UI streams the audio to the browser (in its Listen and Manual views), and `rxd-tui` plays it on the machine it runs on (on the receiver itself, that's the receiver's own speaker). Muting the receiver's own speaker never silences the stream.
 - **Switches with one command.** `radio NAME` brings a profile up ready to listen, and each one resumes where you left it.
 - **Takes its grid from a GPS** through gpsd, once the fix is steady, and keeps only the 6-character grid. Precise positions are kept only for a Find search you start.
 - **Says when the clock is off.** JS8 and WSPR fail silently past about 2 s of error, so rxd shows what chrony says.

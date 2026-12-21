@@ -70,6 +70,7 @@ What rxd is doing. Clients poll it, about twice a second.
 | `upconverter_hz` | number | The upconverter offset in use now; 0 when the signal goes direct |
 | `upconvert_below_hz` | number | Where `auto` stops upconverting |
 | `upconverter` | object or null | The upconverter's switch, below; null when the station has no upconverter |
+| `speaker` | object or null | rxd's own speaker (0.7.1): `host`, the name of the machine it is on, so a client on that machine can control it rather than play the stream beside it. null when rxd plays on none |
 | `sdr` | object or null | The dongle in use (0.7.1): `serial`, `wanted` (the one asked for; null for any), `fallback` (true: `wanted` isn't plugged in and this is the station's [fallback](station.md#the-fallback-dongle)) and `reason` (then a sentence for the clients to show, else null). null when rxd isn't on a dongle |
 | `level_dbfs` | number or null | Channel level |
 | `tuner_hz` | number | Where the tuner is, RF |

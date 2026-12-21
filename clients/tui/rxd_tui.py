@@ -11,7 +11,7 @@ profile; 1, 2 and 3 pick one.
              two-minute cycle and the reporting to WSPRnet, which r turns on
              and off. Nothing to tune.
   2 Listen   a picker of broadcast FM, VHF/UHF and AM stations, with gain,
-             bandwidth, squelch (NFM) and the uConsole speaker's volume.
+             bandwidth, squelch (NFM) and the receiver's own speaker.
   3 Manual   the full instrument: tuning, spectrum and waterfall.
 
 Picking a station or frequency switches rxd's profile; rxd restarts, which
@@ -19,12 +19,17 @@ takes a few seconds.
 
 Times are shown in this machine's time zone ($TZ), 24-hour.
 
-l plays the receiver's audio on this machine, through the first of pw-cat,
-paplay, aplay, ffplay or sox's play on PATH (or --player), so the TUI works
-as a remote listening station, on any profile.
-[ ] set its volume here. The uConsole's own speaker starts muted every time
-rxd starts; M unmutes it (until rxd next starts) and mutes it again.
---listen starts with it on.
+l starts and stops listening here, on any profile; M mutes what you hear and
+[ ] ({ } in Manual) set its volume. --listen starts with it on.
+
+On the machine rxd runs on, that is rxd's own speaker, which rxd mutes every
+time it starts; the TUI turns it up again after a switch if you were listening.
+It stays as it is when you quit.
+
+On another machine, the TUI plays the audio itself, through the first of
+pw-cat, paplay, aplay, ffplay or sox's play on PATH (or --player), so it works
+as a remote listening station. The receiver's own speaker is then separate: v
+turns it on and off and - + set its volume.
 
 ? shows each view's keys. A typed frequency (f, in Manual) is MHz when it is
 under 2000 (7.078, 146.52), kHz under 100000 (14074) and Hz above that;
@@ -65,7 +70,7 @@ BANDWIDTHS = {"USB": (500, 1000, 1800, 2400, 2800), "LSB": (500, 1000, 1800, 240
               "WFM": (100000, 150000, 200000)}
 FREQ_MIN, FREQ_MAX = 100e3, 1.7e9      # rxd's tuning range
 VOLUME_MAX = 4.0                       # rxd accepts 0 to 4
-UNMUTE_TO = 0.5                        # M on a muted uConsole speaker
+UNMUTE_TO = 0.5                        # turning on a speaker that has no level to go back to
 GAIN_FALLBACK_MAX = 50.0               # 1 dB steps when rxd reports no gain table
 LEVEL_LO, LEVEL_HI = -110.0, -10.0     # signal bar span, dBFS
 
@@ -1126,10 +1131,11 @@ SHORT_LABELS = {"bandwidth": "bw", "volume": "vol", "speaker": "spkr", "station"
 
 
 def help_items(g, view="manual", mode=None, listening=False, decoder=None, report=False,
-               plan=False):
+               plan=False, own=False):
     """[(keys, label)] for a view's bottom line; ? and q always come last.
     In Digital, decoder is the receiver's ("js8", "wspr" or None) and report
-    whether r can switch WSPR reporting, plan whether rxd has a band plan."""
+    whether r can switch WSPR reporting, plan whether rxd has a band plan. own:
+    listening is rxd's own speaker, on this machine; otherwise it's a separate one."""
     k = g.keys
     ud = k["updown"]
     if view == "digital":
@@ -1140,19 +1146,19 @@ def help_items(g, view="manual", mode=None, listening=False, decoder=None, repor
         items += [("l", "listen")] + ([("[ ]", "volume")] if listening else [])
         items += [("PgUp PgDn", "scroll"), ("/", "filter"), ("1 2 3", "view")]
     elif view == "listen":
-        items = [(ud + " Enter", "station"), ("g G", "gain"), ("a", "auto gain"),
-                 ("A", "auto audio"), ("b", "bandwidth")]
+        items = [(ud + " Enter", "station"), ("l", "listen"), ("M", "mute")] + \
+            ([("h H", "HD")] if mode == "WFM" else []) + \
+            [("g G", "gain"), ("a", "auto gain"),
+             ("A", "auto audio"), ("b", "bandwidth")]
         if mode == "FM":
             items.append(("s , .", "squelch"))
-        if mode == "WFM":
-            items.append(("h H", "HD"))
-        items += [("l", "listen")] + ([("[ ]", "volume")] if listening else []) + \
-            [("- +", "speaker"), ("M", "mute"), ("1 2 3", "view")]
+        items += ([("[ ]", "volume")] if listening else []) + \
+            ([] if own else [("v - +", "speaker")]) + [("1 2 3", "view")]
     else:
         items = [(k["left"] + k["sep"] + k["right"], "tune"), (k["up"] + k["sep"] + k["down"], "step"),
-                 ("f", "freq"), ("m", "mode"), ("l", "listen"), ("[ ]", "bandwidth"),
+                 ("f", "freq"), ("m", "mode"), ("l", "listen"), ("M", "mute"), ("[ ]", "bandwidth"),
                  ("g G", "gain"), ("a", "auto gain"), ("A n h e c", "clean-up")] + \
-            [("- +", "volume"), ("1 2 3", "view")]
+            [("- +", "volume" if own else "speaker"), ("1 2 3", "view")]
     return items + [("?", "help"), ("q", "quit")]
 
 
@@ -1936,7 +1942,7 @@ class CursesScreen:
 
 class App:
     def __init__(self, poller, glyphs, url=DEFAULT_URL, audio=None, player_hint="",
-                 clock=time.monotonic, listen=False):
+                 clock=time.monotonic, listen=False, host=None):
         self.p = poller
         self.g = glyphs
         self.url = url
@@ -1960,8 +1966,11 @@ class App:
         self.cursor_key = None
         self.switching = None   # {"name", "desc", "prev_up", "want_up", "since"}
         self.sq_level = SQUELCH_DEFAULT
-        self.mute_prev = None   # the uConsole volume M will restore
+        self.host = socket.gethostname() if host is None else host   # "": always play it here
+        self.mute_prev = None   # the volume rxd's speaker goes back to when turned on
+        self.heard = None       # (volume, profile) of rxd's speaker, turned on here; see update
         self.local_vol = 100    # percent, for audio played here
+        self.local_mute = False  # M, for audio played here
         # the Digital view's list (JS8 decodes or WSPR spots)
         self.js8_filter = ""
         self.js8_scroll = 0     # lines back from the newest
@@ -2084,14 +2093,43 @@ class App:
         if self.mute_prev is not None and st.get("volume") and not self.switching \
                 and "volume" not in self.overrides and s["reachable"]:
             self.mute_prev = None  # the speaker was turned up elsewhere
-        if self.audio and self.want_listen and st.get("mode"):
+        self.follow_speaker(s)
+        if self.want_listen and st.get("mode"):
             self.want_listen = False
-            self.audio.start(rate_for(st["mode"]))
+            if not (self.own_speaker(st) and st.get("volume")):
+                self.toggle_listen(s)
         if self.audio and self.audio.on and st.get("mode"):
             self.audio.set_rate(rate_for(st["mode"]))
         if self.audio:
-            self.audio.gain = self.local_vol / 100.0
+            self.audio.gain = self.local_gain()
         return s
+
+    def own_speaker(self, st):
+        """Listening here means rxd's own speaker: it's on this machine."""
+        spk = st.get("speaker")
+        return isinstance(spk, dict) and bool(self.host) and spk.get("host") == self.host \
+            and not (self.audio and self.audio.on)
+
+    def follow_speaker(self, s):
+        """rxd mutes its speaker whenever it starts, so on every switch. Turned on
+        here, on this machine, it goes back up after one; muted from anywhere
+        else, or by rxd restarting on the same profile, it stays muted."""
+        st = s["status"]
+        if self.heard is None or self.switching or not s["reachable"] or \
+                "volume" in self.overrides or st.get("volume") is None:
+            return
+        level, profile = self.heard
+        if st["volume"] > 0:
+            self.heard = (st["volume"], st.get("profile"))
+        elif st.get("profile") != profile and self.own_speaker(st):
+            self.heard = (level, st.get("profile"))
+            self.send(volume=level)
+            st["volume"] = level
+        else:
+            self.heard = None
+
+    def local_gain(self):
+        return 0.0 if self.local_mute else self.local_vol / 100.0
 
     def finish_switch(self, st):
         sw, self.switching = self.switching, None
@@ -2115,8 +2153,7 @@ class App:
         self.p.tune(**fields)
 
     def close(self):
-        """On quit: stop the audio here. A muted uConsole speaker stays muted:
-        muted is how rxd starts it."""
+        """On quit: stop the audio played here. rxd's own speaker stays as it is."""
         if self.audio:
             self.audio.stop()
         self.mute_prev = None
@@ -2145,7 +2182,11 @@ class App:
         elif ch in (ord("1"), ord("2"), ord("3")):
             self.pick_view(VIEWS[ch - ord("1")][0], s)
         elif ch == ord("l"):
-            self.toggle_audio(s)
+            self.toggle_listen(s)
+        elif ch == ord("M"):
+            self.mute_key(s)
+        elif ch == ord("v") and not self.own_speaker(s["status"]):
+            self.speaker_toggle(s["status"])
         elif self.view == "digital":
             self.digital_key(ch, s)
         elif self.view == "listen":
@@ -2326,39 +2367,65 @@ class App:
         else:
             self.p.switch(p["name"])
 
-    def toggle_audio(self, s):
-        if self.audio is None:
+    def toggle_listen(self, s):
+        st = s["status"]
+        if self.own_speaker(st):
+            self.speaker_toggle(st)
+        elif self.audio is None:
             self.say("%s %s" % (self.g.bad, self.player_hint), "err")
         elif self.audio.on:
             self.audio.stop()
+            self.local_mute = False
             self.say("%s Stopped listening here" % self.g.stop)
         else:
-            self.audio.start(rate_for(s["status"].get("mode")))
+            self.local_mute = False
+            self.audio.gain = self.local_gain()
+            self.audio.start(rate_for(st.get("mode")))
 
-    def local_volume_key(self, ch):
-        d = LOCAL_VOL_STEP if ch in (ord("]"), ord("}")) else -LOCAL_VOL_STEP
+    def here_volume_key(self, ch, st):
+        """The volume of what is heard here."""
+        up = ch in (ord("]"), ord("}"))
+        if self.own_speaker(st):
+            return self.speaker_key(ord("+") if up else ord("-"), st)
+        d = LOCAL_VOL_STEP if up else -LOCAL_VOL_STEP
+        self.local_mute = self.local_mute and not up
         v = clamp(self.local_vol + d, 0, LOCAL_VOL_MAX)
         if v == self.local_vol:
             self.say("Volume here at its %s: %d %%" % ("maximum" if d > 0 else "minimum", v))
         self.local_vol = v
         if self.audio:
-            self.audio.gain = v / 100.0
+            self.audio.gain = self.local_gain()
         if not (self.audio and self.audio.on):
             self.say("Volume here %d %%, for when l plays the audio" % v)
 
     def mute_key(self, s):
+        """M mutes what is heard here, whichever way it is played."""
         st = s["status"]
+        if self.own_speaker(st):
+            self.speaker_toggle(st)
+        elif self.audio and self.audio.on:
+            self.local_mute = not self.local_mute
+            self.audio.gain = self.local_gain()
+        else:
+            self.say("Not listening here: l starts%s" % (
+                ". v mutes the receiver's speaker" if st.get("volume") else ""))
+
+    def speaker_toggle(self, st):
+        """rxd's own speaker on or off."""
         if st.get("volume") is None:
             self.not_yet()
-        elif self.mute_prev is not None:
-            v, self.mute_prev = self.mute_prev, None
-            self.send(volume=v)
-        elif st["volume"] <= 0:
-            self.send(volume=UNMUTE_TO)  # rxd starts it muted; M turns it up
-            self.say("uConsole speaker unmuted, %s, until rxd next starts" % percent(UNMUTE_TO))
-        else:
-            self.mute_prev = st["volume"]
+        elif "speaker" in st and st["speaker"] is None:
+            self.say("This rxd plays on no speaker", "err")
+        elif st["volume"] > 0:
+            self.mute_prev, self.heard = st["volume"], None
             self.send(volume=0.0)
+        else:
+            v, self.mute_prev = self.mute_prev or UNMUTE_TO, None
+            self.set_speaker(v, st)
+
+    def set_speaker(self, v, st):
+        self.send(volume=v)
+        self.heard = (v, st.get("profile")) if v > 0 and self.own_speaker(st) else None
 
     def speaker_key(self, ch, st):
         if st.get("volume") is None:
@@ -2370,7 +2437,7 @@ class App:
         if v == st["volume"]:
             self.say("Speaker at its %s: %s" % ("maximum" if d > 0 else "minimum", percent(v)))
         else:
-            self.send(volume=v)
+            self.set_speaker(v, st)
 
     def gain_key(self, ch, st):
         if not st:
@@ -2412,14 +2479,12 @@ class App:
         elif ch == 27:
             if self.js8_filter:
                 self.js8_filter, self.js8_scroll = "", 0
-        elif ch == ord("M"):
-            self.mute_key(s)
         elif ch == ord("r"):
             self.report_key(s)
         elif ch in (ord("a"), ord("m"), ord("s")):
             self.band_plan_key(ch, s)
-        elif ch in (ord("["), ord("]")) and self.decoder(s) != "js8":
-            self.local_volume_key(ch)
+        elif ch in (ord("["), ord("]")):
+            self.here_volume_key(ch, s["status"])
         else:
             self.other_key(ch)
 
@@ -2502,10 +2567,8 @@ class App:
             self.hd_key(ch, st)
         elif ch in (ord("-"), ord("_"), ord("+"), ord("=")):
             self.speaker_key(ch, st)
-        elif ch == ord("M"):
-            self.mute_key(s)
         elif ch in (ord("["), ord("]")):
-            self.local_volume_key(ch)
+            self.here_volume_key(ch, st)
         else:
             self.other_key(ch)
 
@@ -2557,7 +2620,7 @@ class App:
             else:
                 self.send(bandwidth=bw)
         elif ch in (ord("{"), ord("}")):
-            self.local_volume_key(ch)
+            self.here_volume_key(ch, st)
         elif ch in (ord("g"), ord("G")):
             self.gain_key(ch, st)
         elif ch == ord("a"):
@@ -2566,8 +2629,6 @@ class App:
             self.audio_key(ch, st)
         elif ch in (ord("-"), ord("_"), ord("+"), ord("=")):
             self.speaker_key(ch, st)
-        elif ch == ord("M"):
-            self.mute_key(s)
         else:
             self.other_key(ch)
 
@@ -2622,11 +2683,12 @@ class App:
 
         self.draw_message(scr, s, bottom)
         x = 1
-        listening = bool(self.audio and self.audio.on)
+        own = self.own_speaker(st)
+        listening = bool(st.get("volume") if own else self.audio and self.audio.on)
         items = help_items(g, self.view or "manual", st.get("mode"), listening,
                            None if self.mismatch(s) else self.decoder(s),
                            wspr_can_report(st.get("wspr")),
-                           isinstance(st.get("band_plan"), dict))
+                           isinstance(st.get("band_plan"), dict), own)
         for text, r in help_line(w - 2, g, items):
             scr.put(h - 1, x, text, r)
             x += len(text)
@@ -2841,8 +2903,8 @@ class App:
                 y += 1
         if wspr:
             y = self.draw_wspr_status(scr, st.get("wspr"), y, bottom)
-        if self.audio and self.audio.on and y < bottom:
-            y = self.draw_audio_row(scr, y)
+        if self.heard_here(st) and y < bottom:
+            y = self.draw_audio_row(scr, st, y)
         y += 1 if bottom - y > 8 else 0
         # decodes or spots
         if wspr:
@@ -2981,24 +3043,17 @@ class App:
             # gain, bandwidth, speaker
             gain = st.get("gain_db")
             bw = st.get("bandwidth")
-            vol = st.get("volume")
-            if self.mute_prev is not None:
-                spk = "Muted (M restores %s)" % percent(self.mute_prev)
-            elif vol == 0:
-                spk = "Muted (M unmutes)"
-            else:
-                spk = percent(vol) if vol is not None else "---"
             fields = [("Gain", gain_words(st)),
                       ("Bandwidth", "%s %s" % (bandwidth_name(st.get("mode"), bw), format_hz(bw))
-                       if bw else "---"),
-                      ("Speaker", spk)]
+                       if bw else "---")]
+            if not self.own_speaker(st):    # that one is on the listening line
+                fields.append(("Receiver speaker", self.speaker_words(st)))
             x = 1
             for label, val in fields:
                 if x + len(label) + len(val) + 1 > w - 1:
                     break
                 scr.put(y, x, label, "label")
-                scr.put(y, x + len(label) + 1, val, "warn" if label == "Speaker" and
-                        val.startswith("Muted") else "value")
+                scr.put(y, x + len(label) + 1, val, "value")
                 x += len(label) + len(val) + 5
             y += 1
             if st.get("mode") == "FM" and "squelch" in st:
@@ -3035,7 +3090,7 @@ class App:
                         scr.put(y, x, text, "tabon" if n == cur else "value")
                         x += len(text) + 1
                     y += 1
-            y = self.draw_audio_row(scr, y)
+            y = self.draw_audio_row(scr, st, y)
             y += 1
         # the station picker
         items = self.picker(s)
@@ -3053,19 +3108,46 @@ class App:
                 i += 1
         self.draw_picker_rows(scr, rows, y, bottom)
 
-    def draw_audio_row(self, scr, y, x=1):
+    def speaker_words(self, st):
+        """The receiver's own speaker, when it isn't the one heard here."""
+        if "speaker" in st and st["speaker"] is None:
+            return "None"
+        v = st.get("volume")
+        return "---" if v is None else percent(v) if v > 0 else "Off"
+
+    def heard_here(self, st):
+        """Something is played here, or is muted: worth a line in every view."""
+        if self.own_speaker(st):
+            return bool(st.get("volume")) or self.mute_prev is not None
+        return bool(self.audio and self.audio.on)
+
+    def here_words(self, st):
+        """(symbol, text, role) for what is heard here, the volume included."""
         g = self.g
-        if self.audio is None:
+        if self.own_speaker(st):
+            v = st.get("volume")
+            if v is None:
+                return g.drop, "Waiting for rxd", "warn"
+            if v > 0:
+                return g.rx, "Listening: speaker %s" % percent(v), "ok"
+            if self.mute_prev is not None:
+                return g.stop, "Muted: M restores %s" % percent(self.mute_prev), "warn"
+            return g.stop, "Not listening: l turns the speaker on", "dim"
+        sym, text, role = self.audio.words(g)
+        if not self.audio.on:
+            return sym, text + ": l plays the audio here", role
+        if role == "ok" and self.local_mute:
+            return g.stop, "Muted here: M restores %d %%" % self.local_vol, "warn"
+        return sym, text + "   Volume here %d %%" % self.local_vol, role
+
+    def draw_audio_row(self, scr, st, y, x=1):
+        g = self.g
+        if self.audio is None and not self.own_speaker(st):
             scr.put(y, x, clip("%s No audio player: %s" % (g.bad, self.player_hint.split(". ", 1)[-1]),
                                scr.w - x - 1, g), "bad")
             return y + 1
-        sym, text, role = self.audio.words(g)
-        text = "%s %s" % (sym, text)
-        if self.audio.on:
-            text += "   Volume here %d %%" % self.local_vol
-        else:
-            text += ": l plays the audio here"
-        scr.put(y, x, clip(text, scr.w - x - 1, g), role)
+        sym, text, role = self.here_words(st)
+        scr.put(y, x, clip("%s %s" % (sym, text), scr.w - x - 1, g), role)
         return y + 1
 
     def draw_manual(self, scr, s, bottom):
@@ -3118,12 +3200,10 @@ class App:
             scr.put(y, x, sw, srole)
             x += len(sw) + 4
         gain = st.get("gain_db")
-        if self.mute_prev is not None or st.get("volume") == 0:
-            spk = "Muted"
-        else:
-            spk = percent(st["volume"]) if st.get("volume") is not None else "---"
-        for label, val in (("Gain", gain_words(st)), ("Speaker", spk),
-                           ("Audio", audio_words(st, short=True))):
+        own = self.own_speaker(st)
+        for label, val in [("Gain", gain_words(st))] + \
+                ([] if own else [("Receiver speaker", self.speaker_words(st))]) + \
+                [("Audio", audio_words(st, short=True))]:
             if label == "Audio" and x + len(label) + len(val) + 2 > w:
                 val = val.split(":")[0]   # just Auto or Off when the list won't fit
             if x + len(label) + len(val) + 2 > w:
@@ -3139,9 +3219,9 @@ class App:
         ltext = "%6.1f dBFS" % lvl if lvl is not None else "  --- dBFS"
         scr.put(y, 8, ltext, "value")
         extra, erole = "", "label"
-        if self.audio and self.audio.on:
-            sym, text, erole = self.audio.words(g)
-            extra = "%s %s" % (sym, text)
+        if own or self.heard_here(st):
+            sym, text, erole = self.here_words(st)
+            extra = "%s %s" % (sym, text.split("   ")[0])
         elif w >= 110 and st:
             extra = "DSP %d%%   Dropped %d" % (round((st.get("dsp_cpu") or 0) * 100),
                                               st.get("dropped") or 0)
@@ -3193,6 +3273,13 @@ class App:
     def help_lines(self):
         k = self.g.keys
         ud = k["updown"]
+        own = self.own_speaker(self.snap()["status"])
+        here = ["l         listen here, on rxd's speaker / stop" if own else
+                "l         listen: play the audio on this machine / stop",
+                "M         mute what you hear / restore it",
+                "%s       its volume" % ("{ }" if self.view == "manual" else "[ ]")]
+        there = [] if own else ["v         the receiver's own speaker on / off",
+                                "- +       its volume (0-400 %)"]
         views = ["1 2 3     Digital, Listen or Manual view"]
         if self.view == "digital":
             body = [
@@ -3207,9 +3294,7 @@ class App:
                 "a         band plan Auto (rxd picks the band) / Manual",
                 "m         Auto listens for WSPR / JS8",
                 "s         scan the bands now (and Auto)",
-                "l         play the audio on this machine / stop",
-                "[ ]       volume of the audio here",
-            ] + views + [
+            ] + here + there[:1] + views + [
                 "",
                 "%s marks JS8 lines to your callsign. JS8 and WSPR" % self.g.mine,
                 "need the clock right to about a second, so the",
@@ -3230,11 +3315,7 @@ class App:
                 ", .       squelch level down / up, 2 dB a press",
                 "h         HD Radio: the next program (HD1, HD2 ...)",
                 "H         HD Radio on / off for this station (WFM)",
-                "- +       uConsole speaker volume down / up",
-                "M         mute the uConsole speaker / restore it",
-                "l         play the audio on this machine / stop",
-                "[ ]       volume of the audio here",
-            ] + views
+            ] + here + there + views
         else:
             body = [
                 "rxd-tui: Manual",
@@ -3251,11 +3332,7 @@ class App:
                 "A         audio clean-up on / off",
                 "n h e c S its parts on / off: noise reduction, hum",
                 "          filter, even loudness, limiter, NFM squelch",
-                "- +       uConsole speaker volume down / up (0-400 %)",
-                "M         mute the uConsole speaker / restore it",
-                "l         play the audio on this machine / stop",
-                "{ }       volume of the audio here",
-            ] + views
+            ] + here + there + views
         return body + [
             "?         this help",
             "q         quit (Ctrl-C works too)",
@@ -3397,9 +3474,9 @@ def main(argv=None):
         found = find_player()
         player = Player.found(*found) if found else None
     audio = AudioPlayer(url, player, poller.changed) if player else None
-    app = App(poller, Glyphs(a.ascii or not unicode_ok()), url, audio, listen=a.listen)
-    if a.listen and not audio:
-        app.say("%s %s" % (app.g.bad, app.player_hint), "err")
+    # --player asks for the audio to be played by that command, wherever rxd is.
+    app = App(poller, Glyphs(a.ascii or not unicode_ok()), url, audio, listen=a.listen,
+              host="" if a.player else None)
     try:
         curses.wrapper(run, app, use_color())
     except KeyboardInterrupt:

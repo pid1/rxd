@@ -2056,6 +2056,7 @@ class Receiver:
                 "upconvert_below_hz": snap["upconvert_below"],
                 "upconverter": upconverter_status(snap["upconverter"] > 0),
                 "sdr": sdr_status(self.src, snap["dial"]),
+                "speaker": speaker_status(self.sink),
                 "level_dbfs": round(self.chain.level_db, 1) if self.chain else None,
                 "tuner_hz": self.src.center, "offset_hz": self.offset,
                 "view_hz": snap["view"],
@@ -2370,6 +2371,13 @@ def upconverter_status(up):
 
 
 FALLBACK_MIN_HZ = 24e6   # an R820T or R828D tunes no lower without an upconverter
+
+
+def speaker_status(sink):
+    """The status's "speaker": {"host": this machine's name}, or null when rxd
+    plays on none. A client on the same machine then knows it is the speaker
+    its person hears, even where the address can't say (an SSH tunnel)."""
+    return {"host": socket.gethostname()} if isinstance(sink, PulseSink) else None
 
 
 def sdr_status(src, dial):
