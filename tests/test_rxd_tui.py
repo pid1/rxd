@@ -1108,6 +1108,9 @@ class Audio(unittest.TestCase):
     def test_player_commands(self):
         r = 12000
         self.assertEqual(t.player_command("pw-cat", "pw-cat", r),
+                         ["pw-cat", "--playback", "--format", "s16", "--rate", "12000",
+                          "--channels", "1", "-"])
+        self.assertEqual(t.player_command("pw-cat", "pw-cat", r, raw=["--raw"]),
                          ["pw-cat", "--playback", "--raw", "--format", "s16", "--rate", "12000",
                           "--channels", "1", "-"])
         self.assertEqual(t.player_command("paplay", "paplay", r),
@@ -1135,6 +1138,20 @@ class Audio(unittest.TestCase):
         self.assertEqual(p.build(12000), [path, "-nodisp", "-loglevel", "quiet", "-f", "s16le",
                                           "-ar", "12000", "-ch_layout", "mono", "-"])
         self.assertEqual(t.probe_ffplay(os.path.join(d, "missing")), ["-ac", "1"])
+
+    def test_pw_cat_raw_probe(self):
+        """pw-cat 1.2 has no --raw and quits when given it; newer ones need it."""
+        d = tempfile.mkdtemp(prefix="rxd-tui-pwcat-")
+        for help_line, want in (("  -a, --raw    RAW mode", ["--raw"]),
+                                ("  -p, --playback    Playback mode", [])):
+            path = os.path.join(d, "pw-cat")
+            with open(path, "w") as f:
+                f.write("#!/bin/sh\necho '%s'\n" % help_line)
+            os.chmod(path, 0o755)
+            self.assertEqual(t.Player.found("pw-cat", path).build(12000),
+                             [path, "--playback"] + want +
+                             ["--format", "s16", "--rate", "12000", "--channels", "1", "-"])
+        self.assertEqual(t.probe_pw_cat(os.path.join(d, "missing")), [])
 
     def test_custom_player(self):
         p = t.Player.custom("ffmpeg -f s16le -ar {rate} -i - out.wav")
