@@ -72,7 +72,7 @@ from scipy import signal as sps  # noqa: E402
 
 # rxd's version: the one place it is set. GET /api/v1/status reports it, and
 # the release workflow refuses a tag that doesn't match it.
-VERSION = "0.7.0"
+VERSION = "0.7.1"
 # The HTTP API's version: the N in /api/vN/. It goes up only when a client
 # written for the old one would misread the new one (docs/API.md).
 API_VERSION = 1
@@ -112,6 +112,16 @@ def log(msg):
 _station = {"key": None, "st": None}
 
 
+# On while rxd runs on the station's fallback dongle (sdr.fallback_serial).
+_fallback = {"on": False}
+
+
+def use_fallback(on=True):
+    """Say rxd is on the fallback dongle: the station then has no upconverter."""
+    _fallback["on"] = on
+    _station["key"] = None   # read the station again
+
+
 def station():
     """The station file (docs/station.md), read again whenever it changes."""
     path = station_conf.path()
@@ -124,6 +134,8 @@ def station():
         st = station_conf.load(path)
         for p in st.problems:
             log("station: " + p)
+        if _fallback["on"]:
+            st.upconverter = None   # it's in front of the other dongle
         _station.update(key=key, st=st)
     return _station["st"]
 
@@ -222,7 +234,8 @@ class Settings:
             if self.offset_mode not in OFFSET_MODES:
                 raise ValueError("offset must be one of " + ", ".join(OFFSET_MODES))
             st = station()
-            self.upconverter_hz = float(p.get("upconverter_hz", st.upconverter_hz))
+            self.upconverter_hz = 0.0 if _fallback["on"] else \
+                float(p.get("upconverter_hz", st.upconverter_hz))
             self.upconvert_below = float(p.get("upconvert_below_hz", st.upconvert_below_hz))
             rtl = p.get("rtl", {})
             self.serial = str(rtl.get("serial") or st.serial)
@@ -368,7 +381,12 @@ class RtlSource:
     BRIEF_S, BRIEF_BUFS = 0.034, 30
     PENDING_S = 2.0   # bytes waiting for read_raw beyond this: drop the oldest
 
-    def __init__(self, serial):
+    FALLBACK_WAIT_S = 3.0   # for the wanted dongle to enumerate, before the fallback
+
+    def __init__(self, serial, fallback=""):
+        """Open the dongle with this serial ("": the first one found), or, when
+        it isn't plugged in, the one with the serial fallback ("": none).
+        .serial is the one opened and .fallback whether it's the fallback."""
         path = ctypes.util.find_library("rtlsdr")
         if not path:
             sys.exit("rxd: librtlsdr not found")
@@ -388,15 +406,24 @@ class RtlSource:
         lib.rtlsdr_close.argtypes = [ctypes.c_void_p]
         lib.rtlsdr_read_sync.argtypes = [ctypes.c_void_p, ctypes.c_void_p,
                                          ctypes.c_int, ctypes.POINTER(ctypes.c_int)]
-        index = None
-        for i in range(lib.rtlsdr_get_device_count()):
-            bufs = [ctypes.create_string_buffer(256) for _ in range(3)]
-            if lib.rtlsdr_get_device_usb_strings(i, *bufs) == 0 and \
-                    (not serial or bufs[2].value.decode(errors="replace") == serial):
-                index = i
-                break
+        index = self.find(serial)
+        self.wanted, self.fallback = serial, False
+        if index is None and serial and fallback and fallback != serial:
+            # At start-up the wanted one may only be slow to enumerate.
+            deadline = time.monotonic() + self.FALLBACK_WAIT_S
+            while index is None and time.monotonic() < deadline:
+                time.sleep(0.25)
+                index = self.find(serial)
+            if index is None:
+                index = self.find(fallback)
+                if index is None:
+                    sys.exit("rxd: dongle SN %s is not plugged in, nor is the fallback, SN %s"
+                             % (serial, fallback))
+                log("dongle SN %s is not plugged in: using the fallback, SN %s" % (serial, fallback))
+                serial, self.fallback = fallback, True
         if index is None:
             sys.exit("rxd: dongle SN %s is not plugged in" % serial)
+        self.serial = serial
         self.dev = ctypes.c_void_p()
         if lib.rtlsdr_open(ctypes.byref(self.dev), index) != 0:
             sys.exit("rxd: could not open dongle SN %s (is another rxd holding it? sudo fuser -v /dev/bus/usb/*/*)"
@@ -419,6 +446,15 @@ class RtlSource:
         self.timing = find_mod.SampleClock(1)
         self.overruns = 0          # times read_raw fell PENDING_S behind and lost the oldest
         self._cb = _ASYNC_CB(self._on_data)  # kept: librtlsdr calls it from its thread
+
+    def find(self, serial):
+        """The index of the dongle with this serial ("": any), or None."""
+        for i in range(self.lib.rtlsdr_get_device_count()):
+            bufs = [ctypes.create_string_buffer(256) for _ in range(3)]
+            if self.lib.rtlsdr_get_device_usb_strings(i, *bufs) == 0 and \
+                    (not serial or bufs[2].value.decode(errors="replace") == serial):
+                return i
+        return None
 
     def _on_data(self, buf, n, _ctx):
         now = time.monotonic()
@@ -1832,7 +1868,9 @@ class Receiver:
                     self.src.set_rate(self.chain.rate)
                     while not self.q.empty():  # blocks read at the old rate
                         try:
-                            self.q.get_nowait()
+                            if self.q.get_nowait() is None:  # the reader has stopped
+                                self.stop.set()
+                                return
                         except queue.Empty:
                             break
                 if snap["gain_db"] is None:  # a reloaded profile: index -> dB
@@ -2017,6 +2055,7 @@ class Receiver:
                 "offset_mode": snap["offset_mode"], "upconverter_hz": snap["upconverter"],
                 "upconvert_below_hz": snap["upconvert_below"],
                 "upconverter": upconverter_status(snap["upconverter"] > 0),
+                "sdr": sdr_status(self.src, snap["dial"]),
                 "level_dbfs": round(self.chain.level_db, 1) if self.chain else None,
                 "tuner_hz": self.src.center, "offset_hz": self.offset,
                 "view_hz": snap["view"],
@@ -2328,6 +2367,25 @@ def upconverter_status(up):
                    confirmed_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(sw["confirmed_at"]))
                    if sw["confirmed_at"] is not None else None)
     return doc
+
+
+FALLBACK_MIN_HZ = 24e6   # an R820T or R828D tunes no lower without an upconverter
+
+
+def sdr_status(src, dial):
+    """The status's "sdr": which dongle rxd is on, {"serial", "wanted",
+    "fallback", "reason"}, or null when it isn't on one."""
+    if not isinstance(src, RtlSource):
+        return None
+    why = None
+    if src.fallback:
+        why = "Fallback radio (SN %s), no upconverter: SN %s isn't plugged in." % (
+            src.serial, src.wanted)
+        if dial < FALLBACK_MIN_HZ:
+            why = "Can't hear %g MHz: on the fallback radio, which tunes %g MHz and up. " \
+                  "SN %s isn't plugged in." % (dial / 1e6, FALLBACK_MIN_HZ / 1e6, src.wanted)
+    return {"serial": src.serial or None, "wanted": src.wanted or None,
+            "fallback": src.fallback, "reason": why}
 
 
 def station_missing():
@@ -3830,6 +3888,10 @@ def make_bands(rx, js8):
     env = os.environ.get("RXD_BANDS", "")
     if env == "off" or (env != "on" and not isinstance(rx.src, RtlSource)):
         return None
+    if getattr(rx.src, "fallback", False):
+        # Another radio and antenna: what it hears would teach the plan wrong.
+        log("band plan off: on the fallback dongle")
+        return None
     try:
         bp = BandPlanner(rx, js8)
     except Exception as e:  # noqa: BLE001 - never stop rxd for the plan
@@ -4620,14 +4682,14 @@ class Api(BaseHTTPRequestHandler):
         bp = self.server.rx.bands
         if bp is None:
             return self.send(503, {"error": "no band plan: this rxd isn't on the radio "
-                                            "(or RXD_BANDS=off)"})
+                                            "(or it's on the fallback dongle, or RXD_BANDS=off)"})
         return self.send(200, bp.describe())
 
     def bands_post(self):
         bp = self.server.rx.bands
         if bp is None:
             return self.send(503, {"error": "no band plan: this rxd isn't on the radio "
-                                            "(or RXD_BANDS=off)"})
+                                            "(or it's on the fallback dongle, or RXD_BANDS=off)"})
         try:
             n = int(self.headers.get("Content-Length", 0))
             doc = json.loads(self.rfile.read(n) or b"{}")
@@ -4695,7 +4757,12 @@ def main(argv=None):
     elif a.iq:
         src = FileSource(a.iq, a.iq_center)
     else:
-        src = RtlSource(settings.serial)
+        st = station()
+        # A profile that names a dongle of its own gets that one or nothing.
+        src = RtlSource(settings.serial, st.fallback_serial if settings.serial == st.serial else "")
+        if src.fallback:
+            use_fallback()
+            settings.apply_profile(p)   # again, without the upconverter
 
     if a.audio == "stdout":
         sink = StdoutSink()

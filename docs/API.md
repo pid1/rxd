@@ -70,6 +70,7 @@ What rxd is doing. Clients poll it, about twice a second.
 | `upconverter_hz` | number | The upconverter offset in use now; 0 when the signal goes direct |
 | `upconvert_below_hz` | number | Where `auto` stops upconverting |
 | `upconverter` | object or null | The upconverter's switch, below; null when the station has no upconverter |
+| `sdr` | object or null | The dongle in use (0.7.1): `serial`, `wanted` (the one asked for; null for any), `fallback` (true: `wanted` isn't plugged in and this is the station's [fallback](station.md#the-fallback-dongle)) and `reason` (then a sentence for the clients to show, else null). null when rxd isn't on a dongle |
 | `level_dbfs` | number or null | Channel level |
 | `tuner_hz` | number | Where the tuner is, RF |
 | `offset_hz` | number | The software mixer's offset from it |
@@ -84,7 +85,7 @@ What rxd is doing. Clients poll it, about twice a second.
 | `wspr` | object or null | WSPR decoding, below; null unless `decoder` is `wspr` |
 | `js8_decoder` | object or null | JS8 decoding, below; null unless `decoder` is `js8` |
 | `clock` | object | `synced` (bool, null when chrony can't say), `source` (`GPS`, `network` or null), `offset_s` |
-| `band_plan` | object or null | The band plan's status (see `GET /api/v1/bands`); null when it isn't running |
+| `band_plan` | object or null | The band plan's status (see `GET /api/v1/bands`); null when it isn't running, as on the fallback dongle |
 | `listeners` | int | Audio streams open |
 | `hd` | object | HD Radio on a WFM profile, below |
 

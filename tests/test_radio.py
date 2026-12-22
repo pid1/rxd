@@ -296,6 +296,27 @@ class RadioTest(unittest.TestCase):
         self.assertEqual(self.up(), "rxd@vhf.service")
         self.assertEqual(self.saved("vhf"), before)  # live tuning not frozen
 
+    FALLBACK = {"serial": "25120901", "wanted": "57818712", "fallback": True,
+                "reason": "Fallback radio (SN 25120901)"}
+
+    def test_on_the_fallback_nothing_asks_about_the_switch(self):
+        self.run_unit("vhf")
+        self.rxd.status = {"freq": 146.52e6, "mode": "FM", "sdr": self.FALLBACK}
+        self.tty = FakeTty(tty=False)   # as rxd runs radio, for the clients
+        out, err = self.radio("js8")
+        self.assertEqual(self.up(), "rxd@js8.service")
+        self.assertIn("Fallback radio (SN 25120901)", err)
+        self.assertIn("fallback radio", out)
+        self.assertNotIn("Ham It Up", out)
+
+    def test_resume_leaves_the_fallback_and_keeps_the_tuning(self):
+        self.radio("vhf")
+        self.rxd.status = {"freq": 146.94e6, "mode": "FM", "sdr": self.FALLBACK}
+        self.clear_log()
+        self.radio("resume")
+        self.assertIn("--user start rxd@vhf.service", self.systemctl_log())
+        self.assertEqual(self.saved("vhf")["frequency"], 146.94e6)
+
     def test_active_profile_on_another_unit_is_restarted(self):
         # 'radio save NEW' makes NEW active while rxd@vhf still plays.
         self.run_unit("vhf")

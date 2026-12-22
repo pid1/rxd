@@ -160,6 +160,12 @@ def clock_synced(base):
         return False
 
 
+def on_fallback(base):
+    """Whether rxd is on its fallback dongle: another radio, on another
+    antenna, so nothing it hears belongs with these recordings."""
+    return bool((api(base, "/status").get("sdr") or {}).get("fallback"))
+
+
 def wait_for_clock(base, most=300):
     """After a power cut the clock may be the RTC's guess for a while, and the
     hour of day is part of the data: give GPS or NTP up to `most` seconds."""
@@ -202,6 +208,10 @@ def main():
         place, centre, mode = sweep[i % len(sweep)]
         i += 1
         try:
+            if on_fallback(a.rxd):   # leave it to whoever is listening
+                i -= 1
+                time.sleep(30)
+                continue
             got = dwell(a.rxd, place, centre, mode, min(a.dwell, max(10, stop - time.time())), a.out,
                         read_setup(a.setup))
         except Exception as e:

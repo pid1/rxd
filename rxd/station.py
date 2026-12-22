@@ -9,7 +9,7 @@ the default audio sink. See docs/station.md.
     {
       "call": "KA1PID",
       "grid": "EN52lk",
-      "sdr": {"serial": "57818712"},
+      "sdr": {"serial": "57818712", "fallback_serial": "25120901"},
       "upconverter": {"name": "Ham It Up", "hz": 125000000,
                       "below_hz": 30000000, "switch": true},
       "sink": "Built-in Audio",
@@ -58,13 +58,9 @@ class Station:
         if not isinstance(sdr, dict):
             self.problems.append("sdr must be an object")
             sdr = {}
-        serial = sdr.get("serial", "")
-        if isinstance(serial, int) and not isinstance(serial, bool):
-            serial = str(serial)
-        if not isinstance(serial, str):
-            self.problems.append("sdr.serial must be a string")
-            serial = ""
-        self.serial = serial.strip()
+        self.serial = self._serial(sdr, "serial")
+        # The RTL-SDR to use when that one isn't plugged in ("" for none).
+        self.fallback_serial = self._serial(sdr, "fallback_serial")
         self.upconverter = self._upconverter(doc.get("upconverter"))
         sink = doc.get("sink")
         if sink is not None and not isinstance(sink, str):
@@ -74,6 +70,15 @@ class Station:
         self.profiles = self._profiles(doc.get("profiles"))
         self.gps = self._gps(doc.get("gps"))
         self.hd = self._hd(doc.get("hd"))
+
+    def _serial(self, sdr, key):
+        v = sdr.get(key, "")
+        if isinstance(v, int) and not isinstance(v, bool):
+            v = str(v)
+        if not isinstance(v, str):
+            self.problems.append("sdr.%s must be a string" % key)
+            return ""
+        return v.strip()
 
     def _call(self, v):
         if v is None:

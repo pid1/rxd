@@ -199,6 +199,23 @@ class Engine(unittest.TestCase):
         self.assertTrue(self.wait(lambda: self.rx.error is not None))
         self.assertIn("rtlsdr_read_sync", self.rx.error)
 
+    def test_the_reader_stopping_during_a_rebuild_stops_rxd(self):
+        # The reader's last word (None) was thrown away with the blocks read
+        # at the old rate, and rxd hung instead of exiting to be restarted.
+        rx = self.rx
+        rx.version = self.settings.snapshot()["version"]
+        rx.build(self.settings.snapshot())
+        self.src.configure(rx.chain.rate, 0, False)
+        self.src.set_center(0)
+        self.settings.update(mode="AM")
+        rx.q.put((self.src.read(rx.block_len()), None, None))
+        rx.q.put(None)
+        t = threading.Thread(target=rx.dsp, daemon=True)
+        t.start()
+        t.join(5)
+        self.assertFalse(t.is_alive())
+        self.assertTrue(rx.stop.is_set())
+
     def test_profile_frequency_is_the_dial(self):
         snap = self.settings.snapshot()
         self.assertEqual(snap["dial"], 7078000)

@@ -815,11 +815,25 @@ def probe_ffplay(path):
     return ffplay_channels(out.stdout + out.stderr)
 
 
-def player_command(name, path, rate, channels=None):
-    """The argv that plays raw s16le mono at rate from stdin."""
+def probe_pw_cat(path):
+    """["--raw"] if this pw-cat has it. Older ones (1.2) always read stdin as raw
+    samples and refuse the option; newer ones expect a sound file without it."""
+    try:
+        out = subprocess.run([path, "--help"], capture_output=True, text=True, timeout=5,
+                             stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return ["--raw"] if "--raw" in out.stdout + out.stderr else []
+
+
+def player_command(name, path, rate, channels=None, raw=()):
+    """The argv that plays raw s16le mono at rate from stdin.
+
+    channels is ffplay's channel option and raw is pw-cat's --raw, where it has one."""
     r = str(int(rate))
     if name == "pw-cat":
-        return [path, "--playback", "--raw", "--format", "s16", "--rate", r, "--channels", "1", "-"]
+        return [path, "--playback"] + list(raw) + \
+            ["--format", "s16", "--rate", r, "--channels", "1", "-"]
     if name == "paplay":
         return [path, "--raw", "--format=s16le", "--rate=" + r, "--channels=1"]
     if name == "aplay":
@@ -855,12 +869,15 @@ class Player:
 
     @classmethod
     def found(cls, name, path):
-        chans = []
+        chans, raw = [], None
 
         def build(rate):
+            nonlocal raw
+            if name == "pw-cat" and raw is None:
+                raw = probe_pw_cat(path)
             if name == "ffplay" and not chans:
                 chans.extend(probe_ffplay(path))
-            return player_command(name, path, rate, chans)
+            return player_command(name, path, rate, chans, raw or ())
         return cls(name, build)
 
     @classmethod
@@ -2682,6 +2699,9 @@ class App:
                 g.bad, self.url, s["why"]), w - 2, g), "err")
         elif st.get("error"):
             scr.put(y, 1, clip("rxd: %s" % st["error"], w - 2, g), "err")
+        elif (st.get("sdr") or {}).get("fallback"):
+            scr.put(y, 1, clip(g.text("%s %s" % (g.drop, st["sdr"].get("reason") or
+                                                 "On the fallback radio.")), w - 2, g), "warn")
 
     def draw_note(self, scr, s, y, what):
         """The note above a picker for a view the receiver isn't in."""

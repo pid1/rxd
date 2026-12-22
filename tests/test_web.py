@@ -51,6 +51,13 @@ class Switch(unittest.TestCase):
         self.assertNotIn("bpSideOn", html)
 
 
+class Fallback(unittest.TestCase):
+    def test_the_fallback_dongle_is_said(self):
+        html = page()
+        self.assertIn('<div id="fallback" class="banner" role="status" hidden></div>', html)
+        self.assertIn('"▲ " + (s.sdr.reason ||', html)
+
+
 class Themes(unittest.TestCase):
     """Light and Dark (and Automatic), on the Cygnus tokens; no Night (Win's
     call, 2026-11-23)."""
