@@ -1252,11 +1252,11 @@ class FakeAudio:
         return g.rx, "Listening on this machine (ffplay, %g kHz)" % (self.rate / 1000), "ok"
 
 
-def app_on(profile, audio=None, g=U, clock=None, **kw):
+def app_on(profile, audio=None, g=U, clock=None, host="here", **kw):
     st = state_for(profile)
     spec = spectrum_for(st, 1)
     kwargs = {"clock": clock} if clock else {}
-    app = t.App(FakePoller(st, spec, **kw), g, audio=audio, **kwargs)
+    app = t.App(FakePoller(st, spec, **kw), g, audio=audio, host=host, **kwargs)
     return app
 
 
@@ -1461,7 +1461,7 @@ class Drawing(unittest.TestCase):
         self.assertIn("Ham It Up BYPASS", text)
         self.assertIn("Gain 3.7 dB", text)
         self.assertIn("Bandwidth Normal 12.5 kHz", text)
-        self.assertIn("Speaker 20 %", text)
+        self.assertIn("Receiver speaker 20 %", text)
         self.assertIn("Squelch -70 dBFS  ● Open (signal)", text)
         self.assertIn("■ Not listening here: l plays the audio here", text)
         for title in ("Broadcast FM", "VHF · UHF", "AM"):
@@ -1720,10 +1720,10 @@ class Drawing(unittest.TestCase):
         self.assertEqual(p.sent, [{"gain_db": 7.7}, {"bandwidth": 16000.0}, {"squelch": None},
                                   {"squelch": -70.0}, {"squelch": -68.0}, {"squelch": -70.0},
                                   {"volume": 0.15}, {"volume": 0.2}])
-        app.key(ord("M"))
+        app.key(ord("v"))                                         # the receiver's own speaker
         self.assertEqual(p.sent[-1], {"volume": 0.0})
-        self.assertIn("Speaker Muted (M restores 20 %)", frame(app).text())
-        app.key(ord("M"))
+        self.assertIn("Receiver speaker Off", frame(app).text())
+        app.key(ord("v"))
         self.assertEqual(p.sent[-1], {"volume": 0.2})
         # local volume, scaled here, not sent to rxd
         n = len(p.sent)
@@ -1735,6 +1735,14 @@ class Drawing(unittest.TestCase):
         frame(app)
         self.assertEqual(app.audio.gain, 0.8)
         self.assertIn("Volume here 80 %", frame(app).text())
+        app.key(ord("M"))                                         # mutes what is heard here
+        self.assertEqual(app.audio.gain, 0.0)
+        self.assertIn("■ Muted here: M restores 80 %", frame(app).text())
+        app.key(ord("M"))
+        self.assertEqual(app.audio.gain, 0.8)
+        app.key(ord("M"))
+        app.key(ord("]"))                                         # so does turning it up
+        self.assertEqual(app.audio.gain, 0.9)
         self.assertEqual(len(p.sent), n)
         app.key(ord("l"))
         self.assertFalse(app.audio.on)
@@ -1759,7 +1767,10 @@ class Drawing(unittest.TestCase):
         app.key(ord("l"))
         self.assertTrue(app.audio.on)                             # JS8 can be heard too
         app.key(ord("M"))
-        self.assertEqual(app.p.sent, [{"volume": 0.0}])
+        self.assertEqual((app.p.sent, app.audio.gain), ([], 0.0))
+        app.key(ord("l"))
+        app.key(ord("M"))
+        self.assertIn("Not listening here", app.message)
 
     def test_audio_rate_follows_the_mode(self):
         app = app_on("noaa", audio=FakeAudio())
@@ -1818,19 +1829,136 @@ class Drawing(unittest.TestCase):
         self.assertIn("has not come back after 25 seconds", app.message)
         self.assertEqual(app.p.reloads, 1)
 
-    def test_m_unmutes_the_speaker_rxd_started_muted(self):
-        app = app_on("noaa")
-        app.p.status["volume"] = 0.0          # how rxd starts it
-        self.assertIn("Speaker Muted (M unmutes)", frame(app).text())
-        app.key(ord("M"))
+    def own(self, profile="noaa", volume=0.0, **kw):
+        """An App on the machine rxd's speaker is on."""
+        app = app_on(profile, audio=FakeAudio(), **kw)
+        app.p.status.update(volume=volume, speaker={"host": "here"})
+        frame(app)
+        return app
+
+    def confirm(self, app):
+        """rxd reports what was sent."""
+        app.p.status.update(app.overrides)
+        app.overrides.clear()
+        return frame(app).text()
+
+    def test_on_rxds_machine_there_is_one_sound(self):
+        for on, off in ((a, b) for a in "lM" for b in "lM"):
+            app = self.own()
+            text = frame(app).text()
+            self.assertIn("■ Not listening: l turns the speaker on", text)
+            self.assertNotIn("Receiver speaker", text)
+            app.key(ord(on))
+            self.assertEqual(app.p.sent, [{"volume": 0.5}])
+            self.assertIn("● Listening: speaker 50 %", self.confirm(app))
+            app.key(ord("]"))
+            app.key(ord("-"))
+            app.key(ord("["))
+            self.assertIn("speaker 45 %", self.confirm(app))
+            app.key(ord(off))
+            self.assertEqual(app.p.sent[-1], {"volume": 0.0})
+            self.assertIn("■ Muted: M restores 45 %", self.confirm(app))
+            app.key(ord(on))
+            self.assertEqual(app.p.sent[-1], {"volume": 0.45})
+            self.assertFalse(app.audio.on)                        # never a second copy
+
+    def test_one_sound_in_every_view(self):
+        for profile in ("ghostnet", "wspr", "noaa", "40m"):
+            for size in ((24, 80), (40, 130)):
+                app = self.own(profile, 0.3)
+                self.assertIn("● Listening: speaker 30 %", frame(app, *size).text())
+                app.key(ord("M"))
+                self.assertIn("■ Muted: M restores 30 %", frame(app, *size).text())
+        app = self.own("40m", 0.3)
+        app.key(ord("}"))
+        self.assertEqual(app.p.sent, [{"volume": 0.35}])
+
+    def test_listen_and_mute_stay_on_the_bottom_line_at_80_columns(self):
+        for profile in ("noaa", "fm-105.3", "40m"):
+            for app in (self.own(profile, 0.2), app_on(profile, audio=FakeAudio())):
+                last = frame(app).text().split("\n")[-1]
+                self.assertIn(" l listen", last)
+                self.assertIn(" M mute", last)
+        self.assertIn("Receiver speaker 20 %", frame(app_on("40m")).text())
+
+    def test_no_player_is_needed_on_rxds_machine(self):
+        app = self.own()
+        app.audio = None
+        app.key(ord("l"))
         self.assertEqual(app.p.sent, [{"volume": 0.5}])
-        self.assertIn("until rxd next starts", app.message)
+
+    def test_another_machine_or_an_older_rxd_plays_it_here(self):
+        for speaker, host in (({"host": "there"}, "here"), (None, "here"),
+                              ({"host": "here"}, "")):            # "" is --player
+            app = app_on("noaa", audio=FakeAudio(), host=host)
+            app.p.status["speaker"] = speaker
+            frame(app)
+            app.key(ord("l"))
+            self.assertTrue(app.audio.on)
+            self.assertEqual(app.p.sent, [])
+        app = app_on("noaa", audio=FakeAudio())
+        app.p.status["speaker"] = None
+        self.assertIn("Receiver speaker None", frame(app).text())
+        app.key(ord("v"))
+        self.assertIn("plays on no speaker", app.message)
+
+    def test_listening_survives_a_switch_on_rxds_machine(self):
+        app = self.own("fm-105.3")
+        app.key(ord("l"))
+        self.confirm(app)
+        app.key(curses.KEY_DOWN)
+        app.key(10)
+        app.p.status.update(state_for("noaa"), volume=0.0)        # rxd starts muted
+        frame(app)
+        self.assertEqual(app.p.sent[-1], {"volume": 0.5})
+        self.assertIn("● Listening: speaker 50 %", self.confirm(app))
+        # and one made by the band plan or another client
+        app.p.status.update(state_for("wspr"), volume=0.0)
+        frame(app)
+        self.assertEqual(app.p.sent[-1], {"volume": 0.5})
+
+    def test_a_mute_from_elsewhere_is_left_alone(self):
+        app = self.own("fm-105.3")
+        app.key(ord("l"))
+        self.confirm(app)
+        n = len(app.p.sent)
+        app.p.status["volume"] = 0.0                              # the web UI's Mute
+        self.assertIn("■ Not listening", frame(app).text())
+        app.p.status.update(state_for("noaa"), volume=0.0)
+        frame(app)
+        self.assertEqual(len(app.p.sent), n)
+        # nor does it turn on a speaker nobody here turned on
+        app = self.own("fm-105.3", 0.3)
+        app.p.status.update(state_for("noaa"), volume=0.0)
+        frame(app)
+        self.assertEqual(app.p.sent, [])
+
+    def test_a_muted_speaker_stays_muted_after_a_switch(self):
+        app = self.own("fm-105.3")
+        app.key(ord("l"))
+        self.confirm(app)
+        app.key(ord("M"))
+        self.confirm(app)
+        n = len(app.p.sent)
+        app.p.status.update(state_for("noaa"), volume=0.0)
+        self.assertIn("■ Muted: M restores 50 %", frame(app).text())
+        self.assertEqual(len(app.p.sent), n)
+
+    def test_the_listen_flag_on_rxds_machine(self):
+        for volume, sent in ((0.0, [{"volume": 0.5}]), (0.3, [])):
+            app = app_on("noaa", audio=FakeAudio())
+            app.p.status.update(volume=volume, speaker={"host": "here"})
+            app.want_listen = True
+            frame(app)
+            frame(app)
+            self.assertEqual(app.p.sent, sent)
+            self.assertFalse(app.audio.on)
 
     def test_mute_survives_a_switch(self):
         now = [100.0]
         app = app_on("fm-105.3", clock=lambda: now[0])
         frame(app)
-        app.key(ord("M"))
+        app.key(ord("v"))
         self.assertEqual(app.p.sent, [{"volume": 0.0}])
         app.key(curses.KEY_DOWN)
         app.key(10)
@@ -2266,15 +2394,15 @@ class RealProgram(unittest.TestCase):
         self.assertIn("2 ● Listen", screen)
         self.assertIn("NOAA Weather", screen)
         self.assertIn("VHF · UHF", screen)
-        tui.keys(*[bytes([c]) for c in b"Gbss.,-+MM"])
+        tui.keys(*[bytes([c]) for c in b"Gbss.,-+vv"])
         tui.pump(0.4)
         self.assertEqual(fake.posts, [{"gain_db": 7.7}, {"bandwidth": 16000.0}, {"squelch": None},
                                       {"squelch": -70.0}, {"squelch": -68.0}, {"squelch": -70.0},
                                       {"volume": 0.15}, {"volume": 0.2}, {"volume": 0.0},
                                       {"volume": 0.2}])
         self.assertTrue(tui.wait_for("Bandwidth Wide 16 kHz"), tui.vt.text())
-        tui.keys(b"M")
-        self.assertTrue(tui.wait_for("Speaker Muted (M restores 20 %)"), tui.vt.text())
+        tui.keys(b"v")
+        self.assertTrue(tui.wait_for("Receiver speaker Off"), tui.vt.text())
         self.quit_cleanly(tui)
         self.assertEqual(fake.posts[-1], {"volume": 0.0})  # muted stays muted on quit
 

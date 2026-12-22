@@ -686,7 +686,7 @@ class Tui(unittest.TestCase):
         import rxd_tui as t
         app = self.app("ghostnet")   # JS8 is decoded before the volume
         app.view = "manual"
-        app.key(ord("M"))
+        app.key(ord("v"))
         self.assertEqual(app.p.sent[-1], {"volume": 0.0})
         keys = [k for k, _ in t.help_items(app.g, "manual", "USB", decoder="js8")]
         self.assertIn("- +", keys)

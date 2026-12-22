@@ -95,8 +95,9 @@ radio help
   take the audio before the volume, so the volume is only the speaker's.
 - **The speaker starts muted:** rxd starts with volume 0 on every start,
   switch and resume, whatever the profile says. `POST /api/v1/tune
-  {"volume": V}` (the web UI's Unmute or the Manual slider, `M` or `+` in
-  rxd-tui) turns it up until rxd next starts. A profile's `volume` is
+  {"volume": V}` (the web UI's Unmute or the Manual slider, or rxd-tui)
+  turns it up until rxd next starts. rxd-tui on the same machine turns it up
+  again after a switch if you were listening. A profile's `volume` is
   ignored, and `radio` neither saves one nor keeps an old one.
 - **Each one resumes:** switching saves the profile being left, into
   `~/.config/rxd/radio/NAME.json`. The defaults are in `radio` and the station
