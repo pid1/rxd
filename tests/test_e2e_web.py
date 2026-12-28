@@ -8,11 +8,14 @@ Skipped without Chrome, unless RXD_E2E=1 says it has to be there (CI).
 """
 import json
 import os
+import shutil
+import tempfile
 import time
 import unittest
 
 import _paths
 import browser
+import find_mock
 import live
 from test_rxd_tui import js8_lines, wspr_lines
 
@@ -834,6 +837,8 @@ class SwitchTrouble(Web):
         """Before 0.5.0 it only said which way the switch should be."""
         self.p.until("document.querySelector('#sw').hidden", 30)
         self.rig.post("bands", {"plan": "manual"})
+        time.sleep(3)                           # a band the plan was already on its way to
+        self.p.until("document.querySelector('#sw').hidden && document.querySelector('#conn').innerText.includes('Connected')", 30)
         self.view("listen")
         self.p.js("window.hook = {status: {merge: {upconverter: {position: null}}},"
                   " 'POST profile': {status: 202, doc: {switching: 'am-820'}}}; 0")
@@ -857,8 +862,29 @@ class FirstStart(Web):
         self.assertEqual(self.rig.get("bands")["config"]["plan"], "manual")
 
 
+def world(d):
+    """A world map to zoom 6, as the uConsole's: every tile the same squares."""
+    tile = os.path.join(d, "tile.png")
+    with open(tile, "wb") as fh:
+        fh.write(find_mock.png([[(x // 32 + y // 32) % 2 for x in range(256)] for y in range(256)],
+                               ((170, 200, 220), (225, 230, 215))))
+    for z in range(1, 7):
+        for x in range(2 ** z):
+            os.makedirs(os.path.join(d, str(z), str(x)))
+            for y in range(2 ** z):
+                os.link(tile, os.path.join(d, str(z), str(x), "%d.png" % y))
+
+
 class Find(Web):
     RIG = {"profile": "dcara", "switch": "bypass", "env": {"LIVE_IQ": "synth:walk,seed=3,pace=10"}}
+
+    @classmethod
+    def setUpClass(cls):
+        d = tempfile.mkdtemp(prefix="rxd-world-")
+        cls.addClassCleanup(shutil.rmtree, d, True)
+        world(d)
+        cls.RIG = dict(cls.RIG, env=dict(cls.RIG["env"], RXD_TILES=d))
+        super().setUpClass()
 
     def state(self, s):
         self.assertTrue(self.rig.wait(lambda: self.rig.get("find")["state"] == s, 10), self.rig.get("find"))
