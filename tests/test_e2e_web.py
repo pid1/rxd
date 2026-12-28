@@ -635,14 +635,14 @@ class Digital(Web):
             with self.subTest(name):
                 self.settled()
                 if self.rig.status()["profile"] == name:    # on now: a label, not a button
-                    self.assertTrue(self.p.shown("#js8" if mode == "JS8" else "#wspr"))
+                    self.p.until("!document.querySelector('%s').hidden" % ("#js8" if mode == "JS8" else "#wspr"))
                     continue
                 self.p.click_text("#jPickL .row2 button", mode)
                 self.p.click_text("#jPickL .bgrid button", band)
                 self.assertTrue(self.rig.wait(lambda: self.rig.status()["profile"] == name, 25))
                 self.settled()
                 self.conf(plan="manual")
-                self.assertTrue(self.p.shown("#js8" if mode == "JS8" else "#wspr"))
+                self.p.until("!document.querySelector('%s').hidden" % ("#js8" if mode == "JS8" else "#wspr"))
 
     def test_band_plan_settings(self):
         self.settled()
