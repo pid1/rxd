@@ -4101,7 +4101,7 @@ function fNotes(d, x) {
     if (Array.isArray(d.problems)) for (const p of d.problems.slice(0, 3)) if (typeof p === "string" && p) out.push(["▲ " + p.slice(0, 200)]);
     if (x.run && F.cAsk && F.hdg === null) out.push(["◌ Standing still, so there's no heading.", ["Use this phone's compass", fCompassAsk]]);
   }
-  if (F.bare && !(F.pre && F.maps && fJobLive(F.maps.job))) out.push(["◌ No " + fLayerName(F.layer).toLowerCase() + " map here, so this is a distance grid.", F.pre || x.run ? null : ["Preload maps", () => fPreload(true)]]);
+  if (F.bare && !(F.pre && F.maps && fJobLive(F.maps.job))) out.push(["◌ No " + (fLayer() === "default" ? "detailed" : fLayerName(F.layer).toLowerCase()) + " map here, so this is a distance grid.", F.pre || x.run ? null : ["Preload maps", () => fPreload(true)]]);
   const key = JSON.stringify(out.map(n => [n[0], n[1] && n[1][0]])), box = $("fNotes");
   if (box.dataset.key !== key) {
     box.dataset.key = key; box.textContent = "";
@@ -4179,7 +4179,9 @@ function fAim() {
   const c = F.me || F.centre;
   if (!F.o || (!c && F.follow && !F.pre)) {
     const h = fHome();
-    if (!F.o || F.o.lat !== h[0] || F.o.lon !== h[1]) { fSetOrigin(h[0], h[1]); T.x = T.y = 0; T.s = h[2]; }
+    // with no maps preloaded, as close as the world map is still a map
+    const far = F.maps && fLayer() === "default" ? 256 * Math.pow(2, fWorldMax() + 0.5) : 0, key = h.join() + "," + far;
+    if (!F.o || F.homeAt !== key) { fSetOrigin(h[0], h[1]); T.x = T.y = 0; T.s = far ? Math.min(h[2], far / F.o.c) : h[2]; F.homeAt = key; }
     fGo(true); return;
   }
   if (c) { T.mx = c[0]; T.my = c[1]; }
@@ -4280,7 +4282,10 @@ function fMapsApply(d) {
   // new tiles on disk: forget what wasn't there
   if (!was || ended || was.areas.length !== F.maps.areas.length) for (const [k, t] of F_TILES) if (t.st === "none") F_TILES.delete(k);
   fRenderLayers(); fRenderPre(); fDrawSoon();
+  if (F.follow && !F.pre && !F.me && !F.centre) fAim();
 }
+
+function fWorldMax() { const l = fLayerDoc("default"); return l && num(l.max) ? l.max : 6; }
 
 // Tiles as rxd has them: "load", "ok" (bmp, or geo for Street), "none" (not on
 // the uConsole) or "err" (no answer, tried again in a while). Six at a time;
@@ -4489,7 +4494,7 @@ function fDraw() {
   fDrawGrid(g, C);
   const id = fLayer(), sum = fDrawTiles(g, C, C.dark);
   fTrim();
-  const bare = id !== "default" && sum.want > 0 && !sum.got && !sum.waiting || (id !== "default" && !!F.maps && !sum.want);
+  const bare = id !== "default" && sum.want > 0 && !sum.got && !sum.waiting || !!F.maps && !sum.want;
   if (bare !== F.bare && !(sum.waiting && !sum.got)) { F.bare = bare; F.layer = F.layer || id; fRender(); }
   const at = $("fAttr"); at.hidden = !F.by; setText(at, F.by);
   if (!F.pre) fDrawSearch(g, C, d); else fDrawSquare(g, C);

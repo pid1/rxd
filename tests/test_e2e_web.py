@@ -96,6 +96,17 @@ class Web(unittest.TestCase):
         self.assertTrue(self.rig.wait(lambda: self.dial() == hz, seconds), self.dial())
         time.sleep(0.6)
 
+    def station(self, name, desc, flip=None):
+        """Pick a station; flip is what the switch question is answered with."""
+        if self.rig.status()["profile"] == name:
+            return
+        self.p.click_text("#lPickL button", desc)
+        if flip:
+            self.says("#swConfT", "Flip the Ham It Up to " + flip)
+            self.p.click("#swConfOk")
+        self.assertTrue(self.rig.wait(lambda: self.rig.status()["profile"] == name, 25), self.rig.log()[-800:])
+        self.p.until("document.querySelector('#sw').hidden && document.querySelector('#conn').innerText.includes('Connected')", 25)
+
     def view(self, v):
         self.p.click(".tab[data-view=%s]" % v)
         self.p.until("document.querySelector('.tab[data-view=%s]').getAttribute('aria-current') === 'page'" % v)
@@ -460,17 +471,6 @@ class Listen(Web):
         super().setUp()
         self.view("listen")
 
-    def station(self, name, desc, flip=None):
-        """Pick a station; flip is what the switch question is answered with."""
-        if self.rig.status()["profile"] == name:
-            return
-        self.p.click_text("#lPickL button", desc)
-        if flip:
-            self.says("#swConfT", "Flip the Ham It Up to " + flip)
-            self.p.click("#swConfOk")
-        self.assertTrue(self.rig.wait(lambda: self.rig.status()["profile"] == name, 25), self.rig.log()[-800:])
-        self.p.until("document.querySelector('#sw').hidden && document.querySelector('#conn').innerText.includes('Connected')", 25)
-
     def test_every_station_to_every_other(self):
         want = {"fm-93.3": ("93.3 FM", 93300000, "WFM", "BYPASS"), "fm-105.3": ("105.3 FM", 105300000, "WFM", "BYPASS"),
                 "dcara": ("DCARA", 146920000, "FM", "BYPASS"), "am-820": ("820 AM", 820000, "AM", "UPCONVERT")}
@@ -566,8 +566,16 @@ class Listen(Web):
         p.click("#listen")
         self.says("#aState", "● Listening", 15)
         self.rxd(listeners=1)
-        for v in ("manual", "digital", "listen"):
+        for v in ("manual", "listen"):
             self.view(v)
+            self.says("#aState", "● Listening")
+        for v in ("digital", "find"):           # nothing there to stop it with, so it stops
+            self.view(v)
+            self.rxd(listeners=0)
+            self.view("listen")
+            self.says("#aState", "Not listening")
+            p.click("#listen")
+            self.says("#aState", "● Listening", 15)
         p.slide("#pvol", 40)
         self.says("#pvolV", "40 %")
         self.view("manual")
@@ -625,7 +633,7 @@ class Digital(Web):
             with self.subTest(name):
                 self.settled()
                 if self.rig.status()["profile"] == name:    # on now: a label, not a button
-                    self.assertIn("On", self.p.text("#jPickL .bgrid"))
+                    self.assertTrue(self.p.shown("#js8" if mode == "JS8" else "#wspr"))
                     continue
                 self.p.click_text("#jPickL .row2 button", mode)
                 self.p.click_text("#jPickL .bgrid button", band)
@@ -811,11 +819,11 @@ class SwitchTrouble(Web):
 
     def test_2_auto_across_the_switch(self):
         self.view("digital")
-        self.p.click("#bpAuto")
+        self.p.click("#jAuto")
         self.says("#swConfT", "Flip the Ham It Up to UPCONVERT")
         self.p.click("#swConfNo")
         self.assertEqual(self.rig.get("bands")["config"]["plan"], "manual")
-        self.p.click("#bpAuto")
+        self.p.click("#jAuto")
         self.says("#swConfStay", "Keep it on BYPASS")
         self.p.click("#swConfStay")
         self.assertTrue(self.rig.wait(lambda: self.rig.get("bands")["config"]["plan"] == "auto", 8))
@@ -897,6 +905,36 @@ class Find(Web):
         self.tune("105.3")
         self.stays(3, freq=105300000, mode="WFM")
         self.view("find")
+
+    def test_the_map_before_any_is_preloaded(self):
+        """Opened on a bare grid with nothing said, past where the world map
+        stops (2026-12-28)."""
+        p = self.p                              # its credit is up only while some of it is drawn
+        drawn = "!document.querySelector('#fAttr').hidden && document.querySelector('#fAttr').innerText.includes('OpenStreetMap')"
+        if self.rig.get("find")["state"] != "idle":
+            self.rig.post("find", {"action": "discard"})
+        for before in ("digital", "listen", "manual"):
+            with self.subTest(before):
+                p.reload()
+                p.until("document.querySelector('#conn').innerText.includes('Connected')", 20)
+                self.view(before)
+                self.view("find")
+                p.until(drawn, 10)
+                self.assertNotIn("distance grid", p.text("#fNotes"))
+        for _ in range(8):
+            p.click("#fIn")
+        self.says("#fNotes", "No detailed map here, so this is a distance grid")
+        for _ in range(8):
+            p.click("#fOut")
+        p.until("!document.querySelector('#fNotes').innerText.includes('distance grid') && " + drawn)
+        for _ in range(8):
+            p.click("#fIn")
+        p.click_text("#fNotes button", "Preload maps")
+        self.says("#fDist", "Preload maps")
+        p.click("#fPreX")
+        self.view("listen")                     # and away and back, it's as it was left
+        self.view("find")
+        self.assertEqual(p.errors, [])
 
     def test_preload_maps(self):
         p = self.p                              # the answers are canned: a real one would download

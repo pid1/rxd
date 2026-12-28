@@ -27,6 +27,22 @@ KEYS = {"ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40,
         "Enter": 13, "Escape": 27, "Tab": 9, "Backspace": 8}
 
 
+# Stops a press meant for one element from reaching another (Page.click).
+GUARD = """(() => {
+    if (!window.aim && !window.aimed) {
+        window.aimed = true;
+        for (const k of ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mouseup', 'touchend', 'click'])
+            window.addEventListener(k, ev => {
+                const a = window.aim; if (!a) return;
+                const t = ev.target;
+                if (!a.missed && t instanceof Element && (a.e.contains(t) || t.contains(a.e))) { a.hit = true; return; }
+                if (a.hit) return;
+                a.missed = true; ev.preventDefault(); ev.stopImmediatePropagation();
+            }, {capture: true, passive: false});
+    }
+    window.aim = {e: document.querySelector(%s), hit: false, missed: false}; return 0; })()"""
+
+
 def find():
     env = os.environ.get("CHROME")
     if env:
@@ -268,13 +284,21 @@ class Page:
         raise AssertionError("can't use %s: %s" % (sel, v))
 
     def click(self, sel, fx=0.5, fy=0.5):
-        x, y = self.spot(sel, fx, fy)
-        if self.touch:
-            self.cmd("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": x, "y": y}])
-            self.cmd("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
-            return
-        for t in ("mousePressed", "mouseReleased"):
-            self.cmd("Input.dispatchMouseEvent", type=t, x=x, y=y, button="left", clickCount=1)
+        """Click sel, and nothing else: a banner that comes up just then moves
+        the page, and a press that would land on what's there now is held back
+        and made again."""
+        for _ in range(8):
+            x, y = self.spot(sel, fx, fy)
+            self.js(GUARD % json.dumps(sel))
+            if self.touch:
+                self.cmd("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": x, "y": y}])
+                self.cmd("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+            else:
+                for t in ("mousePressed", "mouseReleased"):
+                    self.cmd("Input.dispatchMouseEvent", type=t, x=x, y=y, button="left", clickCount=1)
+            if not self.js("(() => { const m = !!(window.aim && window.aim.missed); window.aim = null; return m; })()"):
+                return
+        raise AssertionError("can't use %s: it kept moving" % sel)
 
     def click_text(self, sel, text):
         """Click the first sel whose text has `text` in it."""
