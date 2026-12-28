@@ -107,6 +107,12 @@ AUDIO_FRESH = 1.5       # audio this recent counts as playing
 
 # ------------------------------------------------------------ pure logic
 
+def typed_mode(hz):
+    """The mode a typed frequency brings with it: in the FM broadcast band it's
+    a station, whatever mode the dial was in. None elsewhere: it's the person's."""
+    return "WFM" if 87.5e6 <= hz <= 108e6 else None
+
+
 def parse_freq(text):
     """A typed frequency in Hz (an int). Raises ValueError with a readable message."""
     t = text.strip().lower().replace(" ", "").replace("_", "")
@@ -2650,7 +2656,13 @@ class App:
                 self.js8_filter, self.js8_scroll = text.strip().upper(), 0
             elif text.strip():
                 try:
-                    self.send(freq=parse_freq(text))
+                    f = parse_freq(text)
+                    mode = typed_mode(f)
+                    if mode and mode != self.update()["status"].get("mode"):
+                        self.overrides.pop("bandwidth", None)
+                        self.send(freq=f, mode=mode)
+                    else:
+                        self.send(freq=f)
                 except ValueError as e:
                     self.say(str(e), "err")
         elif ch in (curses.KEY_BACKSPACE, 127, 8):
@@ -3325,6 +3337,7 @@ class App:
                 "f         type a frequency and press Enter:",
                 "            7.078 or 146.52 is MHz, 14074 is kHz,",
                 "            7078000 is Hz; 7078k and 7.078M work too",
+                "            87.5 to 108 MHz plays as broadcast FM (WFM)",
                 "m         next mode: USB LSB AM FM WFM",
                 "[ ]       narrower / wider bandwidth",
                 "g G       gain down / up through the dongle's steps",

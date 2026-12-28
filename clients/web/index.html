@@ -849,7 +849,8 @@ let fails = 0;
 let localFreq = null, localMode = null;
 let step = +load("step"); if (STEPS.indexOf(step) < 0) step = 1e3;
 const holdUntil = {}, active = {};
-function held(k) { return !!active[k] || (holdUntil[k] || 0) > now(); }
+let sending = {};   // the fields of the request in flight: what's shown is theirs until it's answered
+function held(k) { return !!active[k] || k in sending || (holdUntil[k] || 0) > now(); }
 function hold(k, ms) { holdUntil[k] = Math.max(holdUntil[k] || 0, now() + ms); }
 function release(k) { holdUntil[k] = 0; }
 
@@ -972,9 +973,10 @@ function tune(fields, delay) {
 }
 async function flush() {
   if (inflight || !Object.keys(pend).length) return;
-  const body = pend; pend = {}; inflight = true;
+  const body = pend; pend = {}; inflight = true; sending = body;
   try {
     const r = await api(API + "/tune", body);
+    sending = {};
     if (r.ok && r.doc && typeof r.doc.freq === "number") {
       clearMsg();
       if ("freq" in body) entryText = "";
@@ -991,6 +993,7 @@ async function flush() {
   if (Object.keys(pend).length) flush();
 }
 function fail(body, text) {
+  sending = {};
   showMsg(text);
   if ("freq" in body && entryText && !$("fin").value) $("fin").value = entryText;
   for (const k in body) if (!(k in pend)) release(k);
@@ -1038,6 +1041,7 @@ function applyStatus(s) {
   st = s;
   if (s.view_hz == null && serverView != null && !held("view") && !gesture) viewC = null;
   serverView = s.view_hz;
+  if (s.view_hz == null && !held("freq") && !gesture) leaveView(s.freq);
   if (switching && s.profile === switching.name) finishSwitch();
   if (!held("freq")) localFreq = s.freq;
   if (!held("mode")) localMode = s.mode;
@@ -1178,8 +1182,11 @@ function renderHead() {
 
 // ---------------------------------------------------------------- tuning controls
 function clampF(f) { return Math.max(FMIN, Math.min(FMAX, f)); }
+// browsing ends when the dial goes where what's shown can't reach
+function leaveView(f) { if (viewC != null && Math.abs(viewC - f) > 400000) { viewC = null; renderBack(); } }
 function tuneTo(f, mode) {
   f = Math.round(clampF(f));
+  leaveView(f);
   localFreq = f; renderFreq();
   if (mode && mode !== localMode) { showMode(mode); tune({freq: f, mode: mode}, 0); }
   else tune({freq: f}, 0);

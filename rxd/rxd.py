@@ -201,6 +201,9 @@ def hd_profile(v):
     return enabled, hd_program_value(v.get("program", 0))
 
 
+VIEW_REACH = 400e3   # a browsed view further than this from the dial isn't of its band
+
+
 class Settings:
     """What to receive. Shared between the control ports and the DSP thread."""
 
@@ -307,6 +310,9 @@ class Settings:
                 if not 100e3 <= freq <= 1.7e9:
                     raise ValueError("frequency out of range")
                 self.dial = freq
+                # Browsing ends when the dial goes where the view can't follow.
+                if self.view is not None and abs(self.view - freq) > VIEW_REACH:
+                    self.view = None
             if bandwidth is not None and float(bandwidth) > 0:
                 self.bandwidth = float(bandwidth)
             if gain_db is not None:
@@ -3355,6 +3361,12 @@ class BandPlanner:
             self.save_conf()
             st["reason"] = "Manual: %s was chosen outside the band plan" % name
             log("band plan: Manual, since %s was switched to by hand" % name)
+        elif self.fresh and self.conf["plan"] == "auto" and not getattr(self.rx.s, "decoder", None):
+            # A first start on a station: it's there to be heard, so the plan
+            # waits to be turned on instead of taking the radio to WSPR.
+            self.conf["plan"] = "manual"
+            self.save_conf()
+            st["reason"] = "Manual: %s was chosen outside the band plan" % name
         st["on"], st["requested"], st["requested_at"] = name, None, None
         if self.fresh:
             st["after_scan"] = True  # the very first choice: the best band, no margin
@@ -3818,6 +3830,20 @@ class BandPlanner:
             self.state["on"] = name  # so the next rxd doesn't take it for a surprise
             self.save_state()
             self.doc = self.build_status(self.clock())
+
+    def hand_tuned(self):
+        """The dial or mode set by hand (POST /api/tune): as with a profile
+        picked by hand, the plan goes Manual, or it would take the radio back
+        at its next change of band."""
+        with self.lock:
+            if self.conf["plan"] != "auto":
+                return
+            self.conf["plan"] = "manual"
+            self.save_conf()
+            self.state.update(phase="manual", reason="Manual: tuned by hand")
+            self.save_state()
+            self.doc = self.build_status(self.clock())
+        log("band plan: Manual, since the radio was tuned by hand")
 
     def build_status(self, now):
         st = self.state
@@ -4489,6 +4515,8 @@ class Api(BaseHTTPRequestHandler):
             self.server.rx.s.update(**doc)
         except (ValueError, TypeError, AttributeError) as e:
             return self.send(400, {"error": str(e)})
+        if self.server.rx.bands is not None and (doc.get("freq") is not None or doc.get("mode")):
+            self.server.rx.bands.hand_tuned()
         self.send(200, self.server.rx.status())
 
     def body(self):
