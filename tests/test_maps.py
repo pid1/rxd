@@ -9,6 +9,7 @@ import gzip
 import http.client
 import io
 import json
+import math
 import os
 import re
 import struct
@@ -150,6 +151,30 @@ class Squares(unittest.TestCase):
         self.assertEqual([maps.top_zoom(k, 16) for k in (5, 20, 50, 130)], [16, 15, 14, 13])
         self.assertEqual(maps.top_zoom(5, 15), 15)
 
+    def test_a_rectangle(self):
+        w, s, e, n = maps.square(39.1, -94.58, 40, 10)
+        self.assertAlmostEqual((n - s) * 111.2, 10, 2)
+        self.assertAlmostEqual((e - w) * 111.2 * math.cos(math.radians(39.1)), 40, 2)
+        self.assertEqual(maps.square(39.1, -94.58, 10, 10), maps.square(39.1, -94.58, 10))
+        # cut down to its middle, never past its own sides
+        mw, ms, me, mn = maps.middle((w, s, e, n), 16)
+        self.assertEqual((ms, mn), (s, n))
+        self.assertAlmostEqual((me - mw) * 111.2 * math.cos(math.radians(39.1)), 16, 1)
+
+    def test_a_large_area_has_its_detail_in_the_middle(self):
+        for km, street, raster in ((10, [15], [16]), (40, [14, 15], [14, 15, 16]),
+                                   (80, [14, 15], [13, 14, 15, 16]),
+                                   (322, [14, 15], [12, 13, 14, 15, 16])):
+            box = maps.square(39.1, -94.58, km)
+            for layer, want in (("street", street), ("terrain", raster), ("satellite", raster)):
+                d = maps.detail_of(box, km, layer)
+                self.assertEqual([z for z, _ in d], want, (km, layer))
+                self.assertEqual(d[0][1], box)
+                for (_, a), (_, b) in zip(d, d[1:]):    # each inside the one before
+                    self.assertTrue(a[0] <= b[0] < b[2] <= a[2] and a[1] <= b[1] < b[3] <= a[3])
+                ts = list(maps.tiles_in(d))
+                self.assertEqual((len(ts), len(set(ts))), (maps.count_in(d),) * 2)
+
     def test_one_request_for_tiles_side_by_side(self):
         got = maps.batches([(0, 10), (10, 10), (500000, 5), (10, 10)])
         self.assertEqual(got, [((0, 20), [(0, 10), (10, 10)]), ((500000, 5), [(500000, 5)])])
@@ -221,6 +246,89 @@ class Preload(Base):
         job = self.settle()
         self.assertEqual(job["state"], "done")
         self.assertEqual(len(self.srv.asked), job["total"] - had)
+
+    def test_a_large_area_from_start_to_finish(self):
+        """Its far zooms everywhere, its close ones around the middle, and nothing twice."""
+        doc = dict(HERE, km=40, height_km=20, layers=["terrain"])
+        self.m.preload(doc)
+        job = self.settle()
+        self.assertEqual((job["state"], job["done"]), ("done", job["total"]))
+        self.assertEqual(len(self.srv.asked), len(set(self.srv.asked)))
+        self.assertEqual(len(self.srv.asked), self.m.estimate(doc)["tiles"])
+        a, = self.make().status()["areas"]
+        zooms = [d["zoom"] for d in a["detail"]["terrain"]]
+        self.assertEqual((zooms, a["detail"]["terrain"][0]["bbox"]), ([14, 15, 16], a["bbox"]))
+        w, _, _, n = a["bbox"]
+        for z, there in ((14, True), (15, False), (16, False)):     # its corner
+            self.assertEqual(self.m.tile("terrain", z, *maps.tile_at(n, w, z)) is not None, there, z)
+        for z in (14, 15, 16):
+            self.assertIsNotNone(self.m.tile("terrain", z, *maps.tile_at(39.1, -94.58, z)))
+
+    def test_200_miles_stays_within_the_limits(self):
+        for lat, lon in ((31, -100), (39.1, -94.58), (48.9, -100), (64.8, -150)):
+            e = self.m.estimate(dict(HERE, center=[lat, lon], km=321.869, layers=list(maps.LAYERS)))
+            pics = e["layers"]["terrain"]["tiles"] + e["layers"]["satellite"]["tiles"]
+            self.assertLessEqual(pics, maps.MAX_TILES)
+            self.assertLessEqual(e["layers"]["street"]["tiles"], maps.MAX_STREET)
+            self.assertLess(e["bytes"], 1e9)
+            self.assertGreater(e["seconds"], 60)
+        # everything the old limits took is still taken
+        for lat in (25, 39, 49, 65, 70):
+            self.m.estimate(dict(HERE, center=[lat, -150 if lat > 50 else -100], km=130,
+                                 layers=list(maps.LAYERS)))
+        with self.assertRaisesRegex(ValueError, "more than"):
+            self.m.estimate(dict(HERE, center=[79, 20], km=330))
+
+    def test_stopped_and_kept_then_carried_on_with(self):
+        self.srv.trouble = lambda url: time.sleep(0.01)
+        doc = dict(HERE, km=4, layers=["terrain"])
+        self.m.preload(doc)
+        while self.m.job.done < 5:
+            time.sleep(0.005)
+        with self.assertRaises(ValueError):
+            self.m.cancel("yes")
+        self.m.cancel(keep=True)
+        job = self.settle()
+        self.assertEqual((job["state"], job["seconds_left"]), ("cancelled", None))
+        self.srv.trouble, had = None, len(self.srv.asked)
+        m = self.make()                                         # rxd restarted meanwhile
+        a, = m.status()["areas"]
+        self.assertFalse(a["complete"])
+        # what a client that has only the bbox works out again
+        w, s, e, n = a["bbox"]
+        lat = (s + n) / 2
+        again = {"name": "Town", "center": [round(lat, 6), round((w + e) / 2, 6)],
+                 "km": round((e - w) * math.cos(math.radians(lat)) * 111.2, 3),
+                 "height_km": round((n - s) * 111.2, 3), "layers": ["terrain"]}
+        m.preload(again)
+        self.assertEqual(self.settle(m)["state"], "done")
+        self.assertEqual(len(self.srv.asked), m.estimate(doc)["tiles"])
+        self.assertGreater(len(self.srv.asked), had)
+        self.assertTrue(m.status()["areas"][0]["complete"])
+
+    def test_time_left(self):
+        j = maps.Job("x", {"street": {"tiles": 100, "seconds": 10}, "terrain": {"tiles": 100, "seconds": 90}})
+        self.assertIsNone(j.left())
+        j.since -= 20
+        j.worked = 10                   # half as fast as thought
+        self.assertAlmostEqual(j.left(), 180, delta=2)
+        j.set("paused")                 # and a pause isn't time spent
+        j.since -= 1000
+        self.assertAlmostEqual(j.left(), 180, delta=2)
+        j.set("done")
+        self.assertIsNone(j.left())
+
+    def test_an_area_from_before(self):
+        self.m.preload(HERE)
+        self.settle()
+        f = os.path.join(self.m.path("Town"), "area.json")
+        with open(f) as fh:
+            a = json.load(fh)
+        del a["layers"]["street"]["detail"], a["height_km"]
+        with open(f, "w") as fh:
+            json.dump(a, fh)
+        b, = self.make().status()["areas"]
+        self.assertEqual(b["detail"], {"street": [{"zoom": 15, "bbox": a["bbox"]}]})
 
     def test_refused_outright_isnt_asked_again(self):
         def no(url):
@@ -301,7 +409,9 @@ class Preload(Base):
                     {"center": [39.1]}, {"center": [91, 0]}, {"center": "39,-94"},
                     {"center": [None, 1]}, {"layers": []}, {"layers": ["default"]},
                     {"layers": ["../x"]}, {"layers": [["street"]]}, {"layers": "street"},
-                    {"center": [51.5, -0.1], "layers": ["terrain"]}, {"center": [39, 179.999]}):
+                    {"center": [51.5, -0.1], "layers": ["terrain"]}, {"center": [39, 179.999]},
+                    {"km": 331}, {"height_km": 0.1}, {"height_km": 331}, {"height_km": True},
+                    {"height_km": None}, {"height_km": "5"}):
             for act in (self.m.estimate, self.m.preload):
                 with self.assertRaises(ValueError, msg=bad):
                     act(dict(HERE, **bad))
@@ -338,6 +448,89 @@ class Preload(Base):
             with open(f, "w") as fh:
                 fh.write(text)
             self.assertEqual(self.make().status()["areas"], [], text)
+
+
+LOOK = {"bbox": [-95.0, 38.8, -94.2, 39.4], "zoom": 9}
+
+
+class Overview(Base):
+    """The streets behind the area picker."""
+
+    def setUp(self):
+        super().setUp()
+        every = maps.tiles_of((-100, 35, -90, 43), 5, 10)
+        self.srv = Server(archive({t: gzip.compress(b"tile %d/%d/%d" % t, mtime=0) for t in every}))
+        self.m = self.make()
+
+    def test_fetched_once_and_kept(self):
+        o = self.m.overview(LOOK)
+        want = ["%d/%d/%d" % t for t in maps.tiles_of(LOOK["bbox"], 9, 9)]
+        self.assertEqual((o["error"], sorted(o["tiles"])), (None, sorted(want)))
+        z, x, y = map(int, want[0].split("/"))
+        self.assertEqual(gzip.decompress(self.m.tile("overview", z, x, y)), b"tile " + want[0].encode())
+        self.assertIsNone(self.m.tile("street", z, x, y))       # it isn't a layer that's here
+        self.assertEqual(self.m.status()["areas"], [])
+        self.assertFalse([x for x in self.m.status()["layers"] if x["available"]])
+        n = len(self.srv.asked)
+        self.assertLessEqual(n, 8)
+        self.assertEqual((self.m.overview(LOOK), len(self.srv.asked)), (o, n))
+        self.assertEqual(self.make().overview(LOOK), o)         # and after a restart
+        self.assertEqual(len(self.srv.asked), n)
+        self.m.overview(dict(LOOK, bbox=[-96.0, 38.8, -95.2, 39.4]))
+        self.assertLessEqual(len(self.srv.asked), n + 3)        # its directory is remembered
+        self.assertLessEqual(self.srv.most, maps.WORKERS)
+
+    def test_where_there_is_nothing(self):
+        sea = {"bbox": [-40.0, 30.0, -39.0, 31.0], "zoom": 8}
+        self.assertEqual(self.m.overview(sea), {"tiles": [], "error": None})
+        n = len(self.srv.asked)
+        self.m.overview(sea)
+        self.assertEqual(len(self.srv.asked), n)
+
+    def test_without_internet(self):
+        self.m.overview(LOOK)
+
+        def down(url):
+            raise OSError("can't reach the map server: no route")
+        self.srv.trouble = down
+        o = self.m.overview(dict(LOOK, bbox=[-95.0, 38.8, -93.0, 39.4]))
+        self.assertIn("can't reach", o["error"])
+        self.assertTrue(o["tiles"])                             # those from before
+        self.assertEqual(self.naps, [])                         # someone is waiting: no retries
+        self.srv.trouble = None
+        self.assertIsNone(self.m.overview(dict(LOOK, bbox=[-95.0, 38.8, -93.0, 39.4]))["error"])
+
+    def test_never_during_a_search(self):
+        self.searching = True
+        o = self.m.overview(LOOK)
+        self.assertEqual((o["tiles"], self.srv.asked), ([], []))
+        self.assertIn("search", o["error"])
+
+    def test_beside_a_download_its_still_four_requests(self):
+        self.srv.trouble = lambda url: time.sleep(0.01)
+        self.m.preload(dict(HERE, layers=["terrain"]))
+        for k in range(4):
+            self.m.overview({"bbox": [-99.0 + k, 36.0, -96.0 + k, 40.0], "zoom": 8})
+        self.assertEqual(self.settle()["state"], "done")
+        self.assertLessEqual(self.srv.most, maps.WORKERS)
+
+    def test_the_oldest_go(self):
+        old = maps.OVER_KEEP
+        maps.OVER_KEEP = 6
+        self.addCleanup(setattr, maps, "OVER_KEEP", old)
+        for k in range(4):
+            self.m.overview({"bbox": [-99.0 + 2 * k, 38.0, -98.0 + 2 * k, 39.0], "zoom": 9})
+        n = sum(len(f) for _, _, f in os.walk(os.path.join(self.top, "overview")))
+        self.assertEqual(n, 6)
+
+    def test_what_is_refused(self):
+        for bad in ({"bbox": None}, {"bbox": [1, 2, 3]}, {"bbox": [-94, 38, -95, 39]}, {"zoom": 4},
+                    {"bbox": ["a", 1, 2, 3]}, {"zoom": 13}, {"zoom": 9.0}, {"zoom": True},
+                    {"bbox": [-95, 38, float("nan"), 39]}, {"bbox": [-181, 38, -95, 39]},
+                    {"bbox": [-110, 30, -80, 45]}):
+            with self.assertRaises(ValueError, msg=bad):
+                self.m.overview(dict(LOOK, **bad))
+        self.assertEqual(self.srv.asked, [])
 
 
 class Http(Base):
@@ -378,7 +571,7 @@ class Http(Base):
         self.assertEqual([x["available"] for x in doc["layers"]], [True, False, False, False])
         want = dict(HERE, action="preload", layers=["street", "terrain"])
         code, _, body = self.call("/api/v1/maps", dict(want, estimate=True))
-        self.assertEqual((code, set(json.loads(body)["estimate"])), (200, {"tiles", "bytes", "layers"}))
+        self.assertEqual((code, set(json.loads(body)["estimate"])), (200, {"tiles", "bytes", "seconds", "layers"}))
         code, _, body = self.call("/api/v1/maps", want)
         self.assertEqual((code, json.loads(body)["job"]["name"]), (202, "Town"))
         self.settle()
@@ -415,9 +608,21 @@ class Http(Base):
             self.assertEqual(self.call("/api/v1/tiles/" + bad)[0], 404, bad)
         self.assertEqual(len(self.srv.asked), asked)    # looking never fetches
 
+    def test_a_look_around(self):
+        self.srv.pm = archive({(9, *maps.tile_at(39.1, -94.58, 9)): gzip.compress(b"roads")})
+        code, _, body = self.call("/api/v1/maps", dict(LOOK, action="overview"))
+        t, = json.loads(body)["overview"]["tiles"]
+        code, h, body = self.call("/api/v1/tiles/overview/" + t)
+        self.assertEqual((code, h["Content-Type"], body),
+                         (200, "application/vnd.mapbox-vector-tile", b"roads"))
+        self.assertEqual(self.call("/api/v1/tiles/overview/9/1/1")[0], 404)
+        for bad in ({}, dict(LOOK, zoom=3), dict(LOOK, name="x")):
+            self.assertEqual(self.call("/api/v1/maps", dict(bad, action="overview"))[0], 400)
+
     def test_bad_requests(self):
         for bad in (b"{", b"[]", {}, {"action": "x"}, {"action": ["preload"]}, b" " * 70000,
-                    {"action": "cancel", "name": "x"}, {"action": "delete"},
+                    {"action": "cancel", "name": "x"}, {"action": "cancel", "keep": 1},
+                    {"action": "delete"},
                     {"action": "preload"}, dict(HERE, action="preload", url="http://x"),
                     dict(HERE, action="preload", estimate=1), dict(HERE, action="preload", km=1e9)):
             self.assertEqual(self.call("/api/v1/maps", bad)[0], 400, str(bad)[:40])

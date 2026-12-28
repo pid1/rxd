@@ -8,15 +8,14 @@ Skipped without Chrome, unless RXD_E2E=1 says it has to be there (CI).
 """
 import json
 import os
-import shutil
 import tempfile
 import time
 import unittest
 
 import _paths
 import browser
-import find_mock
 import live
+import map_mock
 from test_rxd_tui import js8_lines, wspr_lines
 
 # Ahead of the page's own script: what fetch() answers can be replaced, held
@@ -636,14 +635,14 @@ class Digital(Web):
             with self.subTest(name):
                 self.settled()
                 if self.rig.status()["profile"] == name:    # on now: a label, not a button
-                    self.assertTrue(self.p.shown("#js8" if mode == "JS8" else "#wspr"))
+                    self.p.until("!document.querySelector('%s').hidden" % ("#js8" if mode == "JS8" else "#wspr"))
                     continue
                 self.p.click_text("#jPickL .row2 button", mode)
                 self.p.click_text("#jPickL .bgrid button", band)
                 self.assertTrue(self.rig.wait(lambda: self.rig.status()["profile"] == name, 25))
                 self.settled()
                 self.conf(plan="manual")
-                self.assertTrue(self.p.shown("#js8" if mode == "JS8" else "#wspr"))
+                self.p.until("!document.querySelector('%s').hidden" % ("#js8" if mode == "JS8" else "#wspr"))
 
     def test_band_plan_settings(self):
         self.settled()
@@ -862,28 +861,13 @@ class FirstStart(Web):
         self.assertEqual(self.rig.get("bands")["config"]["plan"], "manual")
 
 
-def world(d):
-    """A world map to zoom 6, as the uConsole's: every tile the same squares."""
-    tile = os.path.join(d, "tile.png")
-    with open(tile, "wb") as fh:
-        fh.write(find_mock.png([[(x // 32 + y // 32) % 2 for x in range(256)] for y in range(256)],
-                               ((170, 200, 220), (225, 230, 215))))
-    for z in range(1, 7):
-        for x in range(2 ** z):
-            os.makedirs(os.path.join(d, str(z), str(x)))
-            for y in range(2 ** z):
-                os.link(tile, os.path.join(d, str(z), str(x), "%d.png" % y))
-
-
 class Find(Web):
     RIG = {"profile": "dcara", "switch": "bypass", "env": {"LIVE_IQ": "synth:walk,seed=3,pace=10"}}
 
     @classmethod
     def setUpClass(cls):
-        d = tempfile.mkdtemp(prefix="rxd-world-")
-        cls.addClassCleanup(shutil.rmtree, d, True)
-        world(d)
-        cls.RIG = dict(cls.RIG, env=dict(cls.RIG["env"], RXD_TILES=d))
+        cls.RIG = dict(cls.RIG, env=dict(cls.RIG["env"], RXD_TILES=map_mock.world(
+            cls.enterClassContext(tempfile.TemporaryDirectory()))))
         super().setUpClass()
 
     def state(self, s):
@@ -962,37 +946,398 @@ class Find(Web):
         self.view("find")
         self.assertEqual(p.errors, [])
 
-    def test_preload_maps(self):
-        p = self.p                              # the answers are canned: a real one would download
+
+class Preload(Web):
+    """Preload maps, with real downloads from a map server on this machine."""
+    RIG = {"profile": "dcara", "switch": "bypass"}
+    # what's at the middle of the map: a place in no one's back yard
+    GRID = "EM29"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.srv = map_mock.MapServer()
+        cls.addClassCleanup(cls.srv.close)
+        with open(_paths.STATION, encoding="utf-8") as fh:
+            station = dict(json.load(fh), grid=cls.GRID, call="KA1PID")
+        cls.RIG = dict(cls.RIG, station=station, env=dict(
+            cls.srv.env, RXD_TILES=map_mock.world(cls.enterClassContext(tempfile.TemporaryDirectory())),
+            LIVE_IQ="synth:walk,seed=3,pace=10"))
+        super().setUpClass()
+
+    def setUp(self):
+        super().setUp()
+        self.srv.status, self.srv.delay = None, 0
+        if (self.rig.get("maps")["job"] or {}).get("state") in ("running", "paused"):
+            self.rig.post("maps", {"action": "cancel"})
+            self.job("cancelled")
+        for a in self.rig.get("maps")["areas"]:
+            self.rig.post("maps", {"action": "delete", "name": a["name"]})
+        if self.rig.get("find")["state"] == "running":
+            self.rig.post("find", {"action": "stop"})
+        if self.rig.get("find")["state"] != "idle":
+            self.rig.post("find", {"action": "discard"})
+        self.fresh()
+
+    def fresh(self):
+        self.p.reload()
+        self.p.until("document.querySelector('#conn').innerText.includes('Connected')", 20)
         self.view("find")
-        maps = self.rig.get("maps")
-        maps["areas"] = [{"name": "Home", "layers": ["street"], "bytes": 5e6, "km": 6, "center": [42.4, -71.3]}]
-        p.js("window.hook = {maps: {doc: %s}, 'POST maps': {doc: %s}}; 0" % (
-            json.dumps(maps), json.dumps(dict(maps, estimate={"bytes": 12e6, "tiles": 40}))))
-        p.click("#fPreGo")
-        self.says("#fEst", "About 12 MB")
-        a = p.text("#fKm")
-        p.click("#fKmUp")
-        p.until("document.querySelector('#fKm').innerText !== %s" % json.dumps(a))
-        p.click("#fKmDn")
-        p.click("#fPreL [data-l=satellite]")
-        self.says("#fEst", "About 12 MB")
-        p.type("#fName", "Camp", enter=False)
+
+    def open(self):
+        self.p.click("#fPreGo")
+        self.says("#fDist", "Preload maps")
+        self.says("#fEst", "About")
+
+    def job(self, state, seconds=30):
+        ok = self.rig.wait(lambda: (self.rig.get("maps")["job"] or {}).get("state") == state, seconds)
+        self.assertTrue(ok, self.rig.get("maps")["job"])
+
+    def box(self):
+        """The area as rxd is asked about it, once it has settled: (middle, miles wide, miles tall)."""
+        self.says("#fEst", "About")
+        b = self.sent("maps")
+        b = [d for d in b if d.get("estimate")][-1]
+        return b["center"], b["km"] / 1.609344, b["height_km"] / 1.609344
+
+    def sized(self, w, h, within=0.06):
+        _, a, b = self.box()
+        self.assertAlmostEqual(a, w, delta=within * w)
+        self.assertAlmostEqual(b, h, delta=within * h)
+
+    def spot(self, x, y):
+        """Where on the map, as parts of it, a point of the box is: 0, 0 is its
+        top left corner and 1, 1 its bottom right."""
+        return self.p.js("(() => { const m = document.querySelector('#fCan').getBoundingClientRect(),"
+                         " b = document.querySelector('#fBox').getBoundingClientRect(); return ["
+                         "(b.left - m.left + b.width * %g) / m.width, (b.top - m.top + b.height * %g) / m.height,"
+                         " b.width, b.height]; })()" % (x, y))
+
+    def pull(self, x, y, dx, dy):
+        """Drag a point of the box by dx and dy of its own width and height."""
+        time.sleep(0.25)        # the map draws where it is
+        fx, fy, w, h = self.spot(x, y)
+        self.p.drag("#fCan", dx * w, dy * h, fx=fx, fy=fy)
+
+    def test_every_size(self):
+        p = self.p
+        self.open()
+        self.sized(50, 50)
+        middle = self.box()[0]
+        sizes = {}
+        for mi in (25, 50, 100, 200):
+            p.click('#fSizes [data-mi="%d"]' % mi)
+            self.sized(mi, mi)
+            self.assertEqual(self.box()[0], middle)
+            self.assertTrue(p.pressed('#fSizes [data-mi="%d"]' % mi))
+            self.assertEqual(p.text("#fKm"), "%d × %d mi" % (mi, mi))
+            self.assertRegex(p.text("#fEst"), r"^About \d+ MB, \d+ min$")
+            sizes[mi] = int(p.text("#fEst").split()[1])
+            _, _, w, h = self.spot(0, 0)        # and it's all on the map, large enough to hold
+            self.assertGreater(min(w, h), 180)
+            self.assertIn("Every street and trail", p.text("#fPreL [data-l=street]"))
+        self.assertEqual(sorted(sizes.values()), list(sizes.values()))
+        self.assertIn("Main roads", p.text("#fPreL [data-l=terrain]"))
+        self.assertIn("in the middle 20 mi", p.text("#fPreL [data-l=satellite]"))
+        self.assertTrue(p.shown("#fCoreS"))
+
+    def test_dragged_and_resized_by_hand(self):
+        p = self.p
+        self.open()
+        (lat, lon), _, _ = self.box()
+        self.pull(0.5, 0.5, -0.15, -0.1)             # its middle moves it
+        (lat2, lon2), w, h = self.box()
+        self.assertAlmostEqual(w, 50, 1)
+        self.assertAlmostEqual((lat2 - lat) * 111.2 / 1.609344, 5, delta=0.8)
+        self.assertAlmostEqual((lon2 - lon) * 111.2 / 1.609344 * 0.77, -7.5, delta=1)
+        self.pull(1, 0.5, 0.2, 0)                   # a side: a rectangle
+        self.sized(60, 50)
+        self.assertEqual(p.text("#fKm").split()[2], "50")
+        self.assertFalse(p.pressed('#fSizes [data-mi="50"]'))
+        self.pull(0, 0, 0.25, 0.4)                  # a corner: both
+        self.sized(45, 30)
+        self.pull(0.5, 1, 0, 0.25)
+        self.sized(45, 37.5)
+        self.pull(1, 1, -3, -3)                     # as small as it goes, and no inside out
+        self.sized(2, 2, 0.02)
+        p.click('#fSizes [data-mi="200"]')
+        self.pull(0, 0.5, -0.4, 0)                  # and as large
+        self.sized(200, 200, 0.01)
+        was = self.box()
+        n = len(self.sent("maps"))
+        fx, fy, _, _ = self.spot(0, 0)
+        p.drag("#fCan", 60, 30, fx=fx / 3, fy=fy / 3)   # outside it, the map moves and it stays
+        time.sleep(0.8)
+        self.assertFalse([b for b in self.sent("maps")[n:] if b.get("estimate")])
+        self.assertEqual(self.box(), was)
+        p.click('#fSizes [data-mi="25"]')
+        self.sized(25, 25)
+
+    def test_with_buttons_and_keys(self):
+        p = self.p
+        self.open()
+        p.click("#fExact summary")
+        for sel, want in (("#fWUp", (75, 50)), ("#fHDn", (75, 35)), ("#fHUp", (75, 50)), ("#fWDn", (50, 50))):
+            p.click(sel)
+            self.sized(*want)
+        for _ in range(4):
+            p.click("#fWUp") if not p.js("document.querySelector('#fWUp').disabled") else None
+        self.assertTrue(p.js("document.querySelector('#fWUp').disabled"))
+        self.sized(200, 50)
+        p.click('#fSizes [data-mi="50"]')
+        was = self.box()[0]
+        p.js("document.querySelector('#fBox').focus()")
+        p.key("ArrowRight")
+        p.key("ArrowUp")
+        now = self.box()[0]
+        self.assertTrue(now[0] > was[0] and now[1] > was[1], (was, now))
+        p.key("ArrowRight", mods=8)
+        p.key("ArrowDown", mods=8)
+        self.sized(53, 48, 0.01)
+        for _ in range(12):                         # it's never lost off the side
+            p.key("ArrowLeft")
+        x, _, _, _ = self.spot(0.5, 0.5)
+        self.assertTrue(0 < x < 1)
+        p.js("document.querySelector('#fCan').focus()")
+        for _ in range(8):
+            p.key("ArrowLeft")
+        p.click("#fHere")
+        self.assertLess(self.box()[0][1], now[1])
+        p.click("#fIn")
+        p.click("#fOut")
+        self.assertEqual(self.rig.status()["freq"], 146920000)      # none of that tuned
+
+    def test_towns_and_roads_come_only_when_its_opened(self):
+        p = self.p
+        self.srv.asked.clear()
+        self.view("listen")
+        self.view("find")
+        for _ in range(3):
+            p.js("document.querySelector('#fCan').focus()")
+            p.key("+")
+        time.sleep(1)
+        self.assertEqual(self.srv.asked, [])
+        self.open()
+        p.until("document.querySelector('#fAttr').innerText.includes('Protomaps')", 10)
+        self.assertFalse(p.text("#fNotes"))
+        self.assertLess(len(self.srv.asked), 12)
+        time.sleep(1)
+        n = len(self.srv.asked)
+        p.click("#fPreX")
+        self.open()
+        time.sleep(1.5)
+        self.assertEqual(len(self.srv.asked), n)    # kept
+        self.assertFalse([u for _, u, _ in p.requests if not u.startswith((self.rig.url, "data:", "blob:"))])
+
+    def test_no_internet(self):
+        p = self.p
+        self.srv.status = 503
+        self.open()
+        for _ in range(3):                          # to somewhere nobody has looked
+            p.js("document.querySelector('#fCan').focus()")
+            for _ in range(20):
+                p.key("ArrowUp")
+        self.says("#fNotes", "Towns and roads are missing here")
+        self.sized(50, 50)                          # and it can be picked all the same
+        self.srv.status = None
+        p.click_text("#fNotes button", "Try again")
+        p.until("!document.querySelector('#fNotes').innerText && document.querySelector('#fAttr').innerText.includes('Protomaps')", 10)
+
+    def small(self, name=None, layers=("street", "terrain")):
+        """Pick a small area, so a download is quick."""
+        self.open()
+        self.p.click("#fExact summary")
+        for _ in range(5):
+            self.p.click("#fWDn")
+            self.p.click("#fHDn")
+        self.sized(8, 8)
+        for k in ("street", "terrain", "satellite"):
+            if self.p.pressed("#fPreL [data-l=%s]" % k) != (k in layers):
+                self.p.click("#fPreL [data-l=%s]" % k)
+        self.says("#fEst", "About")
+        if name:
+            self.p.type("#fName", name, enter=False)
+
+    def test_downloaded_stopped_resumed_and_deleted(self):
+        p = self.p
+        self.small("Camp")
+        self.srv.delay = 0.03
         p.click("#fDown")
-        self.assertTrue(self.rig.wait(lambda: [b for b in self.sent("maps") if not b.get("estimate")], 5))
-        body = [b for b in self.sent("maps") if not b.get("estimate")][-1]
-        self.assertEqual((body["action"], body["name"], body["layers"]), ("preload", "Camp", ["street", "terrain"]))
+        self.says("#fJobT", "Downloading Camp")
+        self.assertFalse(p.shown("#fDown"))
+        self.says("#fAreas", "Downloading")
+        self.assertNotIn("Delete", p.text("#fAreas"))
+        p.click("#fPreX")                           # it goes on while other things are up
+        self.says("#fPreGo", "Downloading Camp")
+        self.view("listen")
+        self.view("find")
+        p.click("#fPreGo")
+        self.says("#fJobT", "Downloading Camp")
+        self.fresh()                                # and after a reload
+        p.click("#fPreGo")
+        self.says("#fJobT", "Downloading Camp")
+        self.assertTrue(self.rig.wait(lambda: self.rig.get("maps")["job"]["done"] > 60, 20))
+        p.click("#fJobX")
+        self.job("cancelled")
+        self.says("#fPreMsg", "Stopped")
+        self.says("#fAreas", "Not finished")
+        self.assertFalse(self.rig.get("maps")["areas"][0]["complete"])
+        self.srv.delay = 0
+        n = len(self.srv.asked)
+        p.click_text("#fAreas button", "Resume")
+        self.job("done")
+        self.says("#fPreMsg", "Downloaded Camp")
+        self.says("#fAreas", "✓ Camp")
+        self.assertNotIn("Resume", p.text("#fAreas"))
+        a, = self.rig.get("maps")["areas"]
+        self.assertEqual((a["name"], a["layers"], a["complete"]), ("Camp", ["street", "terrain"], True))
+        self.assertLess(len(self.srv.asked) - n, self.rig.get("maps")["job"]["total"])
+        p.click('#fSizes [data-mi="100"]')
+        far = self.spot(0, 0)
+        p.click_text("#fAreas button", "Show")      # the map goes there; the box stays its size
+        time.sleep(0.4)
+        self.assertNotEqual(self.spot(0, 0), far)
+        self.sized(100, 100)
+        p.click("#fPreX")
+        for layer in ("street", "terrain"):         # and Find has them
+            self.assertFalse(p.js("document.querySelector('#fLay [data-l=%s]').disabled" % layer))
+            p.click("#fLay [data-l=%s]" % layer)
+        self.assertTrue(p.js("document.querySelector('#fLay [data-l=satellite]').disabled"))
+        p.click("#fPreGo")
         p.click_text("#fAreas button", "Delete")
         p.click_text("#fAreas button", "Keep it")
+        self.assertEqual(len(self.rig.get("maps")["areas"]), 1)
         p.click_text("#fAreas button", "Delete")
         p.click_text("#fAreas button", "Delete it")
-        self.assertTrue(self.rig.wait(lambda: {"action": "delete", "name": "Home"} in self.sent("maps"), 5))
-        p.js("window.hook.maps.doc.job = {state: 'running', name: 'Camp', done: 10, total: 40}; 0")
-        p.click("#fPreX")
+        self.says("#fPreMsg", "Deleted Camp")
+        self.assertEqual(self.rig.get("maps")["areas"], [])
+
+    def test_a_download_that_fails(self):
+        p = self.p
+        self.small("Camp", ["terrain"])
+        p.until("!document.querySelector('#fNotes').innerText")
+        self.srv.status = 403
+        p.click("#fDown")
+        self.says("#fPreMsg", "Camp stopped: the map server answered 403", 15)
+        self.assertTrue(p.shown("#fDown"))
+        self.fresh()                                # it still says so after a reload
         p.click("#fPreGo")
-        p.click("#fJobX")
-        self.assertTrue(self.rig.wait(lambda: {"action": "cancel"} in self.sent("maps"), 5))
+        self.says("#fPreMsg", "Camp stopped")
+        self.srv.status = None
+        p.click_text("#fAreas button", "Resume")
+        self.job("done")
+        self.says("#fAreas", "✓ Camp")
+        # a name that's taken by somewhere else: refused, and what was typed stays
+        p.click('#fSizes [data-mi="25"]')
+        self.says("#fEst", "About")
+        p.type("#fName", "Camp", enter=False)
+        p.click("#fDown")
+        self.says("#fPreMsg", "already an area called Camp")
+        self.assertEqual(p.js("document.querySelector('#fName').value"), "Camp")
+        p.js("window.hook['POST maps'] = {fail: true}; 0")
+        p.click("#fDown")
+        self.says("#fPreMsg", "Could not reach rxd")
+        p.js("window.hook = {}; 0")
+
+    def test_layers(self):
+        p = self.p
+        self.open()
+        for k in ("street", "terrain", "satellite"):
+            p.click("#fPreL [data-l=%s]" % k)
+            self.assertFalse(p.pressed("#fPreL [data-l=%s]" % k))
+        self.says("#fEst", "Pick a layer")
+        self.assertTrue(p.js("document.querySelector('#fDown').disabled"))
+        p.click("#fPreL [data-l=satellite]")
+        self.says("#fEst", "About")
+        self.assertEqual([b for b in self.sent("maps") if b.get("estimate")][-1]["layers"], ["satellite"])
+
+    def test_from_every_other_view_and_left_as_it_was(self):
+        p = self.p
+        self.open()
+        self.pull(1, 1, 0.3, -0.2)
+        was = self.box()
+        self.assertGreater(was[1], 55)
+        for v in ("digital", "listen", "manual"):
+            self.view(v)
+            self.view("find")
+            self.assertFalse(p.shown("#fPre"))
+            p.js("window.sent = []; 0")
+            self.open()
+            self.assertEqual(self.box(), was)
         p.click("#fPreX")
+        p.drag("#fCan", 200, 0, fx=0.2, fy=0.3)                 # the map moved by hand: that's where it's wanted
+        self.open()
+        self.assertLess(self.box()[0][1], was[0][1])
+        self.assertAlmostEqual(self.box()[1], was[1], 1)
+
+    def test_during_a_search(self):
+        p = self.p
+        self.small("Camp", ["terrain"])
+        self.srv.delay = 0.05
+        p.click("#fDown")
+        self.says("#fJobT", "Downloading Camp")
+        self.rig.post("find", {"action": "start"})      # from rxd-tui, say
+        self.job("paused")
+        self.says("#fJobT", "Paused: Camp")
+        time.sleep(0.5)
+        n = len(self.srv.asked)
+        p.js("document.querySelector('#fCan').focus()")
+        for _ in range(30):
+            p.key("ArrowDown")
+        self.says("#fNotes", "a search is running", 15)
+        self.assertEqual(len(self.srv.asked), n)
+        p.click("#fJobX")
+        self.job("cancelled")
+        self.says("#fEst", "Stop the search first")
+        self.assertTrue(p.js("document.querySelector('#fDown').disabled"))
+        p.click("#fStop")
+        self.assertTrue(self.rig.wait(lambda: self.rig.get("find")["state"] == "stopped", 10))
+        self.srv.delay = 0
+        self.says("#fEst", "About")
+        # where the search ended is a place to pick from
+        if not p.js("document.querySelector('#fExact').open"):
+            p.click("#fExact summary")
+        if self.rig.get("find")["position"]:
+            p.until("!document.querySelector('#fAtMe').hidden")
+            p.click("#fAtMe")
+            self.assertAlmostEqual(self.box()[0][0], self.rig.get("find")["position"]["lat"], 2)
+        p.click_text("#fAreas button", "Resume")
+        self.job("done")
+
+
+class PreloadPhone(Preload):
+    """The same with a thumb, on the narrowest phone there is."""
+    PAGE = {"width": 360, "height": 640, "touch": True}
+
+    def test_it_fits(self):
+        p = self.p
+        self.small("Camp", ["terrain"])
+        p.click("#fDown")
+        self.job("done")
+        self.says("#fAreas", "✓ Camp")
+        for scheme in ("light", "dark"):
+            p.cmd("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
+            self.assertLessEqual(p.js("document.documentElement.scrollWidth"), 360)
+            little = p.js("[...document.querySelectorAll('#find button, #find summary, #find input')].filter(e =>"
+                          " e.offsetParent).map(e => [e.id || e.innerText, e.getBoundingClientRect()]).filter(q =>"
+                          " q[1].width < 44 || q[1].height < 44).map(q => q[0])")
+            self.assertEqual(little, [])
+
+    def test_two_fingers_zoom_and_leave_the_box(self):
+        p = self.p
+        self.open()
+        was, (fx, fy, w, _) = self.box(), self.spot(0.5, 0.5)
+        x, y = p.spot("#fCan", fx, fy)
+
+        def fingers(kind, d):
+            p.cmd("Input.dispatchTouchEvent", type=kind, touchPoints=[
+                {"x": x - d, "y": y, "id": 1}, {"x": x + d, "y": y, "id": 2}] if d else [])
+        fingers("touchStart", 90)
+        for d in (80, 70, 60, 50, 45):
+            fingers("touchMove", d)
+        fingers("touchEnd", 0)
+        time.sleep(0.4)
+        self.assertLess(self.spot(0.5, 0.5)[2], w * 0.7)
+        self.assertEqual(self.box(), was)
 
 
 class Phone(Web):

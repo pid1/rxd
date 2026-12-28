@@ -524,8 +524,9 @@ search is shown; older files stay until someone deletes them.
 ### Maps for it
 
 Look at Find's maps before you leave: `radio maps add NAME --center LAT,LON
---miles N`, or the web UI. `radio maps` lists the areas and `radio maps remove
-NAME` deletes one; `--estimate` says how big one would be.
+--miles N`, or Preload maps in the web UI: a box to drag and resize over real
+towns and roads, up to 200 miles a side. `radio maps` lists the areas and `radio
+maps remove NAME` deletes one; `--estimate` says how big one would be.
 
 - **Street** maps are OpenStreetMap's, as vector tiles, cut out of a
   [Protomaps](https://docs.protomaps.com/basemaps/downloads) daily build with
@@ -536,9 +537,24 @@ NAME` deletes one; `--estimate` says how big one would be.
   National Map, up to zoom 16, US only.
 - **Politely:** one area at a time, at most four requests at once, retries that
   back off (and wait as long as the server asks), a User-Agent that says what
-  it does and not who for, and a limit of 20000 tiles an area.
-- **Only when asked:** looking at a map never fetches anything, and a download
-  waits while a search runs.
+  it does and not who for, and a limit of 20000 USGS tiles an area.
+- **Detail by size:** every street and trail at any size. Buildings, and the
+  closest terrain and satellite zooms, are around the middle of a larger area
+  (docs/API.md has the sizes). All three layers around Kansas City come to about:
+
+  | Miles across | Street | Terrain | Satellite | All | Time |
+  |---|---|---|---|---|---|
+  | 25 | 40 MB | 76 MB | 88 MB | 200 MB | 5 min |
+  | 50 | 57 MB | 104 MB | 121 MB | 280 MB | 7 min |
+  | 100 | 93 MB | 135 MB | 157 MB | 380 MB | 10 min |
+  | 200 | 164 MB | 178 MB | 208 MB | 550 MB | 13 min |
+
+  Streets alone are a minute or less at any size.
+- **Only when asked:** two things fetch. A download, and Preload maps while
+  it's open: rxd fetches the street tiles on screen there, 48 at most at a time,
+  and keeps the last 1500 (some 60 MB) in `overview/`. Neither happens during a
+  search: a download waits. Looking at a map anywhere else never fetches
+  anything, and the browser only ever asks rxd.
 - **Where:** `~/.local/share/rxd/maps` (`$RXD_MAPS`), a directory an area,
   named for a hash of its name. A 4 km square of downtown Kansas City with all
   three layers was 339 tiles, 10.3 MB and 18 s.

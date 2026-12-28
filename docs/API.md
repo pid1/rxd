@@ -449,8 +449,9 @@ position. It holds precise positions. `409` when there is no search.
 
 ## GET /api/v1/maps
 
-The map layers kept on this machine. Nothing is ever fetched by asking for
-them, or for a tile.
+The map layers kept on this machine. Asking for them, or for a tile, never
+fetches anything from the internet: only two `POST`s below do, `preload` and
+`overview`.
 
 ```json
 {"layers": [{"id": "default", "name": "Default", "available": true, "format": "png",
@@ -458,8 +459,10 @@ them, or for a tile.
             {"id": "street", "name": "Street", "available": true, "format": "mvt",
              "min": 7, "max": 15, "attribution": "Protomaps © OpenStreetMap contributors"}],
  "areas": [{"name": "Town", "bbox": [-94.603, 39.082, -94.557, 39.118],
-            "layers": ["street"], "bytes": 3148699, "complete": true}],
- "job": {"name": "Town", "done": 53, "total": 53, "error": null, "state": "done"}}
+            "layers": ["street"], "bytes": 3148699, "complete": true,
+            "detail": {"street": [{"zoom": 15, "bbox": [-94.603, 39.082, -94.557, 39.118]}]}}],
+ "job": {"name": "Town", "done": 53, "total": 53, "error": null, "state": "done",
+         "seconds_left": null}}
 ```
 
 - **`layers`** always lists `default` (the tree `GET /api/v1/tiles/Z/X/Y.png`
@@ -469,26 +472,47 @@ them, or for a tile.
   mixes JPEG and PNG. **Show `attribution` wherever the layer is drawn**: the
   licences require it.
 - **`areas`**: `bbox` is `[west, south, east, north]`. `complete` false means a
-  download was interrupted: the same `preload` again carries on.
+  download was interrupted: the same `preload` again carries on. `detail` is how
+  far each layer's zooms reach: the first covers the whole area, from zoom 7 to
+  its own, and each after it adds one closer zoom inside a smaller box around
+  the middle.
 - **`job`**: the download running, or the last one since rxd started, or null.
   `state` is `running`, `paused` (a search is running: nothing is downloaded
   during one), `done`, `failed` (`error` says why) or `cancelled`.
+  `seconds_left` is a guess from how it has gone so far, null until there's
+  something to go by.
 
 ## POST /api/v1/maps
 
 | Body | Does |
 |---|---|
 | `{"action": "preload", "name", "center": [lat, lon], "km", "layers": [...]}` | Downloads a square `km` on a side, in the background: `202` and the document above |
-| the same with `"estimate": true` | Downloads nothing: `{"estimate": {"tiles", "bytes", "layers": {LAYER: {"tiles", "bytes", "min", "max"}}}}`. The bytes are a guess, and cities run over it |
+| the same with `"height_km"` | A rectangle: `km` is its width, west to east, and `height_km` its height |
+| the same with `"estimate": true` | Downloads nothing: `{"estimate": {"tiles", "bytes", "seconds", "layers": {LAYER: {"tiles", "bytes", "seconds", "min", "max", "detail"}}}}`. The bytes and seconds are guesses: cities run over, and open country under |
 | `{"action": "cancel"}` | Stops the download, and removes the layers it was adding |
+| `{"action": "cancel", "keep": true}` | Stops it and keeps what has come, as an area that isn't `complete` |
 | `{"action": "delete", "name"}` | Deletes an area |
+| `{"action": "overview", "bbox": [west, south, east, north], "zoom"}` | The towns and roads to pick an area on, below |
 
-`name` is 1 to 60 printable characters, whatever the case; `km` is 0.5 to 130;
-`layers` are `street`, `terrain` and `satellite`, the last two in the US only.
-An area can be 20000 tiles at most, and larger ones get less detail: zoom 16 up
-to 16 km, 15 to 32 km, 14 to 64 km, then 13 (streets stop at 15, which clients
-draw larger). Adding layers to an area is a `preload` with the same name and
-place.
+`name` is 1 to 60 printable characters, whatever the case; `km` and `height_km`
+are 0.5 to 330; `layers` are `street`, `terrain` and `satellite`, the last two
+in the US only. Adding layers to an area is a `preload` with the same name and
+place, to within a few metres.
+
+A larger area gets less detail over the whole of it, and the rest around its
+middle. By its longer side, terrain and satellite have zoom 16 everywhere up to
+16 km, 15 to 32 km, 14 to 64 km, 13 to 130 km, then 12; a zoom that isn't
+everywhere is in the middle box of the size it goes up to. Streets have every
+road and trail (zoom 14) at any size and buildings (15) up to 32 km or in the
+middle 32 km. An area is at most 20000 terrain and satellite tiles, and 80000
+street ones: near a limit the closest zooms are left out, and `detail` says so.
+
+`overview` answers `{"overview": {"tiles": ["9/121/195"], "error": null}}`: the
+street tiles of `zoom` (5 to 12) over `bbox` that are here now, at
+`GET /api/v1/tiles/overview/Z/X/Y`. It first fetches those that aren't, 48 at
+most in one box, and keeps them. When some can't be had, without internet or
+during a search, it still answers `200` with the others, and `error` says why.
+Ask only when a person is choosing an area. The attribution is `street`'s.
 
 `400` for a bad request. `409` while another download or a search is running,
 when the name is another place's, when the disk hasn't room, and for a cancel
@@ -496,7 +520,7 @@ with nothing to cancel.
 
 ## GET /api/v1/tiles/LAYER/Z/X/Y
 
-A tile of a layer above (Web Mercator z/x/y), as it was stored; an extension
+A tile of a layer above, or of `overview` (Web Mercator z/x/y), as it was stored; an extension
 (`.png`, `.jpg`, `.mvt`) is allowed and ignored. Street tiles are
 `application/vnd.mapbox-vector-tile` in the Protomaps basemap schema, version
 4, gzipped when the client accepts it. `404` for one that isn't here.
