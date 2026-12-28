@@ -32,6 +32,45 @@ jobs:
       - name: Tests
         env:
           LANG: C.UTF-8
+          RXD_E2E: "0" # in jobs of their own, below
         run: python -m unittest discover -v tests
       - name: The release tarball builds
         run: python scripts/release.py --out dist && ls -l dist
+
+  # Both clients, pressed as a person does against a real rxd (AGENTS.md):
+  # the page in the runner's Chrome, and rxd-tui in a terminal.
+  end-to-end:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every class of both files (tests/test_release.py checks), a few to
+        # a job so the slowest takes about as long as the unit tests.
+        suite:
+          - test_e2e_web.Manual
+          - test_e2e_web.Listen
+          - test_e2e_web.Digital
+          - test_e2e_web.Switch test_e2e_web.SwitchTrouble test_e2e_web.FirstStart
+          - test_e2e_web.Settings test_e2e_web.Find test_e2e_web.Phone
+          - test_e2e_tui.Manual test_e2e_tui.Switch
+          - test_e2e_tui.Listen test_e2e_tui.Digital test_e2e_tui.Together
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: numpy and scipy as on Debian bookworm
+        run: python -m pip install --disable-pip-version-check numpy==1.24.2 scipy==1.10.1
+      - name: Tests
+        env:
+          LANG: C.UTF-8
+          TERM: xterm-256color
+          RXD_E2E: "1" # no Chrome is a failure, not a skip
+          SUITE: ${{ matrix.suite }}
+        # unquoted: one argument for each class
+        run: cd tests && python -m unittest -v $SUITE

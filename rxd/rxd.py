@@ -72,7 +72,7 @@ from scipy import signal as sps  # noqa: E402
 
 # rxd's version: the one place it is set. GET /api/v1/status reports it, and
 # the release workflow refuses a tag that doesn't match it.
-VERSION = "0.7.1"
+VERSION = "0.7.2"
 # The HTTP API's version: the N in /api/vN/. It goes up only when a client
 # written for the old one would misread the new one (docs/API.md).
 API_VERSION = 1
@@ -3361,9 +3361,11 @@ class BandPlanner:
             self.save_conf()
             st["reason"] = "Manual: %s was chosen outside the band plan" % name
             log("band plan: Manual, since %s was switched to by hand" % name)
-        elif self.fresh and self.conf["plan"] == "auto" and not getattr(self.rx.s, "decoder", None):
-            # A first start on a station: it's there to be heard, so the plan
-            # waits to be turned on instead of taking the radio to WSPR.
+        elif self.fresh and self.conf["plan"] == "auto" and not os.path.exists(self.conf_path) \
+                and not getattr(self.rx.s, "decoder", None):
+            # A first start on a station, with no plan ever saved: it's there to
+            # be heard, so the plan waits to be turned on instead of taking the
+            # radio to WSPR.
             self.conf["plan"] = "manual"
             self.save_conf()
             st["reason"] = "Manual: %s was chosen outside the band plan" % name

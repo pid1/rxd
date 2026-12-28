@@ -15,6 +15,17 @@ Sadr: off. The owner keeps this repo out of Sadr's runs.
   APIs. Tests never reach the network and never read the machine's own
   station file (tests/_paths.py points `RXD_STATION` at
   tests/fixtures/station.json).
+- **Every feature is tested the way it's used**, in the PR that adds or
+  changes it (Win's rule, 2026-12-28). Beside its unit tests, it gets
+  end-to-end tests that press the real controls against a real rxd, in every
+  client that has it: the browser (tests/test_e2e_web.py) and rxd-tui
+  (tests/test_e2e_tui.py). Cover all of its controls, and the ways into and
+  out of it: from each other view, mode, band and station it can follow or
+  lead to, with a setting left changed, after a refusal or an error, with
+  the other client tuning at the same time, and that what was set is still
+  set several seconds later. A fresh session alone isn't coverage: typed
+  105.3 passed in one and snapped back in use. A bug fix brings the test that
+  would have caught it. A new suite goes in CI's end-to-end jobs.
 - **The API** is versioned (docs/API.md): a new field or endpoint is fine
   within v1; removing, renaming or changing a meaning is `/api/v2/`. Keep
   docs/API.md in step with every change, and both reference clients on

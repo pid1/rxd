@@ -38,6 +38,15 @@ def find():
     return MAC if os.path.exists(MAC) else None
 
 
+def missing():
+    """Why the page's tests can't run here, or None: $RXD_E2E is 1 where they
+    must (CI: no Chrome is then a failure) and 0 where they're left out."""
+    want = os.environ.get("RXD_E2E")
+    if want == "0":
+        return "RXD_E2E=0"
+    return None if want == "1" or find() else "no Chrome"
+
+
 class Socket:
     """Just enough of a WebSocket client for DevTools on this machine."""
 

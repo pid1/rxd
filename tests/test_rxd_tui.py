@@ -1267,6 +1267,17 @@ def frame(app, h=24, w=80):
 
 
 class Drawing(unittest.TestCase):
+    def test_manual_before_the_first_spectrum(self):
+        # The first spectrum landing between two reads left no words to draw,
+        # and rxd-tui crashed on opening Manual just after a switch (2026-12-28).
+        for state in ("waiting", "ok", "missing"):
+            with self.subTest(state):
+                app = t.App(FakePoller(state_for("fm-105.3")), U, host="here")
+                app.key(ord("3"))
+                app.p.spec_state = state
+                self.assertIn("No spectrum" if state == "missing" else "Waiting for the spectrum",
+                              frame(app).text())
+
     def test_view_follows_the_profile(self):
         for name, view in (("ghostnet", "digital"), ("wspr", "digital"),
                            ("fm-105.3", "listen"), ("noaa", "listen"),

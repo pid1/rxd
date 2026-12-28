@@ -40,7 +40,7 @@ CANVAS = "(c => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.hei
          "for (let i = 0; i < d.length; i += 41) h = (h * 31 + d[i]) | 0; return h; })(document.getElementById('%s'))"
 
 
-@unittest.skipUnless(browser.find() or os.environ.get("RXD_E2E") == "1", "no Chrome")
+@unittest.skipIf(browser.missing(), browser.missing())
 class Web(unittest.TestCase):
     RIG = {"profile": "fm-105.3", "switch": "bypass"}
     PAGE = {}
@@ -107,8 +107,13 @@ class Web(unittest.TestCase):
         self.p.click("#modes [data-m=%s]" % m)
 
     def says(self, sel, text, seconds=10):
-        self.p.until("(document.querySelector(%s) || {innerText: ''}).innerText.toLowerCase().includes(%s)"
-                     % (json.dumps(sel), json.dumps(text.lower())), seconds)
+        try:
+            self.p.until("(document.querySelector(%s) || {innerText: ''}).innerText.toLowerCase().includes(%s)"
+                         % (json.dumps(sel), json.dumps(text.lower())), seconds)
+        except AssertionError as e:
+            raise AssertionError("%s\n%s says %r; audio %s; rxd %s" % (
+                e, sel, self.p.text(sel), self.p.js("window.rxdAudio ? [rxdAudio.playing, rxdAudio.retry, rxdAudio.err,"
+                " rxdAudio.ctx && rxdAudio.ctx.state] : null"), self.rig.tuning())) from None
 
     def sent(self, path="tune"):
         return [b for p, b in self.p.js("window.sent") if p == path]
@@ -619,6 +624,9 @@ class Digital(Web):
                                  ("JS8", "20 m", "js8-20m"), ("WSPR", "40 m", "wspr")):
             with self.subTest(name):
                 self.settled()
+                if self.rig.status()["profile"] == name:    # on now: a label, not a button
+                    self.assertIn("On", self.p.text("#jPickL .bgrid"))
+                    continue
                 self.p.click_text("#jPickL .row2 button", mode)
                 self.p.click_text("#jPickL .bgrid button", band)
                 self.assertTrue(self.rig.wait(lambda: self.rig.status()["profile"] == name, 25))
@@ -784,6 +792,49 @@ class Switch(Web):
         self.view("manual")
         self.tune("105.3")
         self.stays(3, freq=105300000)
+
+
+class SwitchTrouble(Web):
+    """What's said when a switch of station or band can't just happen."""
+    RIG = {"profile": "fm-105.3", "switch": "bypass"}
+
+    def test_1_a_switch_that_never_finishes(self):
+        self.view("listen")
+        self.p.js("window.hook = {'POST profile': {status: 202, doc: {switching: 'fm-93.3'}}}; 0")
+        self.p.click_text("#lPickL button", "93.3 FM")
+        self.p.until("!document.querySelector('#sw').hidden")
+        self.says("#swErrT", "did not finish. rxd is still on fm-105.3", 32)
+        self.p.click("#swErrOk")
+        self.p.until("document.querySelector('#swErr').hidden")
+        self.p.js("window.hook = {}; 0")        # and the next one works
+        self.station("fm-93.3", "93.3 FM", None)
+
+    def test_2_auto_across_the_switch(self):
+        self.view("digital")
+        self.p.click("#bpAuto")
+        self.says("#swConfT", "Flip the Ham It Up to UPCONVERT")
+        self.p.click("#swConfNo")
+        self.assertEqual(self.rig.get("bands")["config"]["plan"], "manual")
+        self.p.click("#bpAuto")
+        self.says("#swConfStay", "Keep it on BYPASS")
+        self.p.click("#swConfStay")
+        self.assertTrue(self.rig.wait(lambda: self.rig.get("bands")["config"]["plan"] == "auto", 8))
+        self.assertTrue(self.rig.wait(lambda: self.rig.status()["decoder"] and self.rig.status()["freq"] > 50e6, 30))
+        self.assertEqual(self.rig.status()["upconverter"]["position"], "bypass")
+
+    def test_3_an_rxd_that_doesnt_track_the_switch(self):
+        """Before 0.5.0 it only said which way the switch should be."""
+        self.p.until("document.querySelector('#sw').hidden", 30)
+        self.rig.post("bands", {"plan": "manual"})
+        self.view("listen")
+        self.p.js("window.hook = {status: {merge: {upconverter: {position: null}}},"
+                  " 'POST profile': {status: 202, doc: {switching: 'am-820'}}}; 0")
+        time.sleep(1.5)
+        self.p.click_text("#lPickL button", "820 AM")
+        self.rig.post("profile", {"name": "am-820", "switch": "upconvert"})
+        self.says("#flipT", "Flip the Ham It Up to UPCONVERT", 25)
+        self.p.click("#flipOk")
+        self.p.until("document.querySelector('#flip').hidden")
 
 
 class FirstStart(Web):

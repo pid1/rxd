@@ -2622,7 +2622,7 @@ class App:
             bw = next_bandwidth(st["mode"], st.get("bandwidth"), d)
             if bw == st.get("bandwidth"):
                 self.say("Bandwidth at its %s for %s: %s" % (
-                    "widest" if d > 0 else "narrowest", st["mode"], format_hz(bw)))
+                    "widest" if d > 0 else "narrowest", mode_label(st["mode"]), format_hz(bw)))
             else:
                 self.send(bandwidth=bw)
         elif ch in (ord("{"), ord("}")):
@@ -3173,7 +3173,7 @@ class App:
         scale = 2 if (w >= 120 and h >= 36) else 1
         big = big_text(ftext, scale, g)
         y = 2 if h >= 20 else 1
-        side = ["%s" % (st.get("mode") or "---"),
+        side = [mode_label(st.get("mode")),
                 "Bandwidth " + (format_hz(st["bandwidth"]) if st.get("bandwidth") else "---"),
                 "Step " + format_hz(self.step)]
         bigw = len(big[0])
@@ -3251,8 +3251,9 @@ class App:
     def draw_spectrum(self, scr, y, avail, w, spec, hist, reachable, spec_state):
         g = self.g
         if not spec:
-            text = {"missing": "No spectrum: this rxd has no /api/spectrum",
-                    "waiting": "Waiting for the spectrum from rxd"}.get(spec_state)
+            # Any other state: the first one landed as this screen was being drawn.
+            text = {"missing": "No spectrum: this rxd has no /api/spectrum"}.get(
+                spec_state, "Waiting for the spectrum from rxd")
             if not reachable:
                 text = "No spectrum: rxd not reachable"
             scr.put(y + avail // 2, max(0, (w - len(text)) // 2), text, "dim")
@@ -3338,7 +3339,7 @@ class App:
                 "            7.078 or 146.52 is MHz, 14074 is kHz,",
                 "            7078000 is Hz; 7078k and 7.078M work too",
                 "            87.5 to 108 MHz plays as broadcast FM (WFM)",
-                "m         next mode: USB LSB AM FM WFM",
+                "m         next mode: USB LSB AM NFM WFM",
                 "[ ]       narrower / wider bandwidth",
                 "g G       gain down / up through the dongle's steps",
                 "a         auto gain on / off",

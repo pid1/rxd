@@ -251,7 +251,8 @@ sends no `group`; the browser UI then groups by mode as it used to.
 `{"name": NAME}`: switch to profile NAME, through `radio NAME`. rxd stops and
 the next one starts, so the answer is `202 {"switching": NAME}` and the
 status stops answering for a few seconds. `400` for a name `radio` doesn't
-list. A switch made this way puts the band plan on Manual.
+list. A switch made this way puts the band plan on Manual, as does a `freq` or
+`mode` sent to `/api/v1/tune` (0.7.2).
 
 NAME already running (tuned away from it by hand, say) is retuned to its own
 frequency, mode and bandwidth in place, with no restart: the answer is

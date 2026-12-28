@@ -452,6 +452,27 @@ class Planner(SwitchFile, unittest.TestCase):
         self.assertEqual(bp2.status()["phase"], "hold")
         self.assertEqual(self.fetches, 1)
 
+    def test_first_start_on_a_station_stays_there(self):
+        bp = self.planner("vhf")
+        bp.tick()
+        self.assertEqual(self.switched, [])
+        self.assertEqual(bp.conf["plan"], "manual")
+        bp.configure({"plan": "auto"})          # until it's asked for
+        bp.tick()
+        self.assertEqual(self.switched, ["wspr-20m"])
+
+    def test_tuned_by_hand_the_plan_lets_go(self):
+        bp = self.planner("wspr-20m")
+        bp.tick()
+        self.assertEqual(bp.conf["plan"], "auto")
+        bp.hand_tuned()
+        self.assertEqual((bp.conf["plan"], bp.status()["phase"]), ("manual", "manual"))
+        self.t[0] += 7200
+        bp.tick()
+        self.assertEqual(self.switched, [])
+        with open(self.conf) as fh:
+            self.assertEqual(json.load(fh)["plan"], "manual")
+
     def test_first_start_goes_to_the_best_band(self):
         # at night 40 m and 80 m are close; with no margin on the first start,
         # the best wins even if it's only a little better
@@ -596,7 +617,7 @@ class Planner(SwitchFile, unittest.TestCase):
 
     def test_bypass_side_uses_only_6m_and_2m(self):
         self.confirm("bypass")
-        bp = self.planner("vhf")
+        bp = self.planner("vhf", conf={"plan": "auto"})
         self.assertEqual(bp.status()["side"], "BYPASS")
         self.assertEqual([r["band"] for r in bp.candidates(self.t[0])[0]], ["6m", "2m"])
         bp.tick()

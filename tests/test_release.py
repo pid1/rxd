@@ -4,6 +4,7 @@ under rxd-X.Y.Z/, and is the same bytes every time from the same commit.
     python3 -m unittest discover tests
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -61,6 +62,18 @@ class Release(unittest.TestCase):
             self.assertEqual((m.uid, m.gid, m.uname, m.gname), (0, 0, "", ""))
         self.assertEqual(members[top + "install.py"].mode, 0o755)
         self.assertEqual(members[top + "rxd/station.py"].mode, 0o644)
+
+    def test_ci_runs_every_end_to_end_class(self):
+        # They're listed by name there, so one left out would never run.
+        with open(os.path.join(_paths.ROOT, ".github", "workflows", "test.yml"), encoding="utf-8") as fh:
+            listed = set(re.findall(r"\btest_e2e_\w+\.\w+", fh.read()))
+        found = set()
+        for f in os.listdir(os.path.dirname(os.path.abspath(__file__))):
+            if f.startswith("test_e2e_") and f.endswith(".py"):
+                for suite in unittest.defaultTestLoader.loadTestsFromName(f[:-3]):
+                    found |= {"%s.%s" % (f[:-3], type(t).__name__) for t in suite}
+        self.assertTrue(found)
+        self.assertEqual(listed, found)
 
 
 if __name__ == "__main__":

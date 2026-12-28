@@ -16,6 +16,7 @@ import rxd_tui as tui
 from test_rxd_tui import KEYS, Pty, fake_player
 
 
+@unittest.skipIf(os.environ.get("RXD_E2E") == "0", "RXD_E2E=0")
 class Tui(unittest.TestCase):
     RIG = {"profile": "fm-105.3", "switch": "bypass"}
     SIZE = (40, 110)
@@ -72,7 +73,7 @@ class Tui(unittest.TestCase):
 
     def shows(self, text, seconds=10):
         """The dial, drawn in large digits, starts with text."""
-        g = tui.Glyphs(ascii=False) if hasattr(tui, "Glyphs") else type("G", (), {"ascii": False})
+        g = tui.Glyphs()
         want = [[r.rstrip() for r in tui.big_text(text, k, g)] for k in (1, 2)]
         end = time.monotonic() + seconds
         while time.monotonic() < end:
@@ -188,6 +189,11 @@ class Manual(Tui):
                 self.t.pump(1.0)
         self.keys("+")
         self.until(lambda s: s["volume"] > 0)
+        loud = self.rig.status()["volume"]
+        self.keys("+")
+        self.until(lambda s: s["volume"] > loud)
+        self.keys("-")
+        self.until(lambda s: abs(s["volume"] - loud) < 0.01)
         self.keys("v")
         self.rxd(volume=0.0)
         self.keys("v")
@@ -234,10 +240,9 @@ class Listen(Tui):
 
     def pick(self, desc, flip=None):
         """Go to a station in the list and press Enter; flip: the side it asks for."""
-        for _ in range(60):
-            self.keys("up", gap=0.01)
-        for _ in range(60):
-            self.t.pump(0.12)
+        self.t.keys(*[KEYS["up"]] * 160, gap=0.005)
+        for _ in range(160):
+            self.t.pump(0.06)
             if any(("▸" in ln) and desc in ln for ln in self.t.vt.text().split("\n")):
                 break
             self.keys("down", gap=0.02)
@@ -302,6 +307,14 @@ class Listen(Tui):
             s = self.rig.status()
             seen.add("level" if s["squelch"] is not None else "auto" if s["audio"]["squelch"] else "off")
         self.assertEqual(seen, {"level", "auto", "off"})
+        while self.rig.status()["squelch"] is None:
+            self.keys("s", gap=0.9)
+        was = self.rig.status()["squelch"]
+        self.keys(".")
+        self.until(lambda s: s["squelch"] is not None and s["squelch"] > was)
+        self.t.pump(0.6)
+        self.keys(",")
+        self.until(lambda s: s["squelch"] == was)
         self.keys("a")
         self.t.pump(0.6)
         self.keys("a")
@@ -323,6 +336,10 @@ class Listen(Tui):
         self.says("Listening on this machine")
         self.rxd(listeners=1)
         self.keys("]", "[", "M", "M")
+        self.view("3")                          # where [ ] is the bandwidth
+        self.keys("{", "}")
+        self.says("Listening on this machine")
+        self.view("2")
         self.pick("93.3 FM")
         self.rxd(25, profile="fm-93.3")
         self.rxd(20, listeners=1)               # it's still listening on the other side
@@ -386,13 +403,31 @@ class Switch(Tui):
         self.rxd(freq=105300000, mode="WFM")
         self.stays(3, freq=105300000)
 
+    def test_2a_auto_across_the_switch(self):
+        if self.rig.status()["upconverter"]["position"] != "bypass":
+            self.keys("u", "b")
+            self.until(lambda s: s["upconverter"]["position"] == "bypass")
+        plan = lambda: self.rig.get("bands")["config"]["plan"]     # noqa: E731
+        self.view("1")
+        self.keys("a")
+        self.says("to UPCONVERT")
+        self.keys("n")
+        self.says("the band plan stays Manual")
+        self.assertEqual(plan(), "manual")
+        self.keys("a")
+        self.says("to UPCONVERT")
+        self.keys("k")
+        self.until(lambda s: plan() == "auto" and s["decoder"] and s["freq"] > 50e6, 30)
+        self.says("● RX", 20)
+        self.assertEqual(self.rig.status()["upconverter"]["position"], "bypass")
+
     def test_3_quits_with_the_terminal_as_it_was(self):
         self.t.send(b"q")
         code, before, after = self.t.finish()
         self.assertEqual((code, after), (0, before))
 
 
-@unittest.skipUnless(browser.find() or os.environ.get("RXD_E2E") == "1", "no Chrome")
+@unittest.skipIf(browser.missing(), browser.missing())
 class Together(Tui):
     """rxd-tui and the page at once, on one receiver, taking turns."""
 

@@ -342,7 +342,7 @@ def profile(name):
     if not p:
         die("no profile '%s' (have: %s)" % (name, ", ".join(known())))
     if name in FIXED and not on_channel(name, {"freq": p.get("frequency"), "mode": p.get("demod")}):
-        ch = PROFILES[name]     # saved off its frequency (before 0.8.0): itself again
+        ch = PROFILES[name]     # saved off its frequency (before 0.7.2): itself again
         if p.get("demod") != ch["demod"]:   # and its bandwidth was the other mode's
             bw = (ch.get("demod_settings") or {}).get("bandwidth")
             p["demod_settings"] = dict(p.get("demod_settings") or {})
