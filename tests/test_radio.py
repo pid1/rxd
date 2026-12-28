@@ -361,6 +361,19 @@ class RadioTest(unittest.TestCase):
         self.assertEqual(p["frequency"], ch["frequency"])
         self.assertEqual(p["demod_settings"]["squelchLevel"], -60.0)
 
+    def test_stations_and_digital_bands_keep_their_frequency(self):
+        # 105.3 FM left on 21.2 MHz AM came back as 21.2 MHz AM, and WSPR 15 m
+        # was saved on 20.9064 MHz, where nothing decodes (2026-12-28).
+        for name in ("fm-105.3", "am-820", "wspr-15m", "wspr", "js8-20m", "ghostnet"):
+            with self.subTest(name):
+                was = self.r.PROFILES[name]
+                self.run_unit(name)
+                self.rxd.status = {"freq": 20906400.0, "mode": "LSB", "bandwidth": 2800.0}
+                self.radio("vhf")
+                self.write_saved(name, dict(was, frequency=20906400.0))   # and one saved so before
+                p = self.r.profile(name)
+                self.assertEqual((p["frequency"], p["demod"]), (was["frequency"], was["demod"]))
+
     def test_a_channel_saved_off_its_frequency_is_the_channel_again(self):
         self.write_saved("cb19", dict(self.r.PROFILES["cb19"], frequency=7239000.0, demod="LSB",
                                       demod_settings={"bandwidth": 2800.0}))

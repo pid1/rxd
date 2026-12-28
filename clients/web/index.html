@@ -712,6 +712,7 @@ body[data-view=find] .wrap>.kp,body[data-view=find] .wrap>.banner,body[data-view
 <fieldset id="ctl2" class="sec" data-v="manual" disabled>
   <div class="sech"><h2>Mode</h2></div>
   <div class="mgrid" role="group" aria-label="Mode" id="modes"></div>
+  <p class="note">WFM is broadcast FM radio. NFM is two-way voice and weather.</p>
   <div class="sech" style="margin-top:28px"><h2>Levels</h2></div>
   <div class="rl" id="sliders">
     <div class="sl"><div class="lbl"><label for="bw">Bandwidth</label><span id="bwV" class="val num">—</span></div>
@@ -848,7 +849,8 @@ let fails = 0;
 let localFreq = null, localMode = null;
 let step = +load("step"); if (STEPS.indexOf(step) < 0) step = 1e3;
 const holdUntil = {}, active = {};
-function held(k) { return !!active[k] || (holdUntil[k] || 0) > now(); }
+let sending = {};   // the fields of the request in flight: what's shown is theirs until it's answered
+function held(k) { return !!active[k] || k in sending || (holdUntil[k] || 0) > now(); }
 function hold(k, ms) { holdUntil[k] = Math.max(holdUntil[k] || 0, now() + ms); }
 function release(k) { holdUntil[k] = 0; }
 
@@ -971,9 +973,10 @@ function tune(fields, delay) {
 }
 async function flush() {
   if (inflight || !Object.keys(pend).length) return;
-  const body = pend; pend = {}; inflight = true;
+  const body = pend; pend = {}; inflight = true; sending = body;
   try {
     const r = await api(API + "/tune", body);
+    sending = {};
     if (r.ok && r.doc && typeof r.doc.freq === "number") {
       clearMsg();
       if ("freq" in body) entryText = "";
@@ -990,6 +993,7 @@ async function flush() {
   if (Object.keys(pend).length) flush();
 }
 function fail(body, text) {
+  sending = {};
   showMsg(text);
   if ("freq" in body && entryText && !$("fin").value) $("fin").value = entryText;
   for (const k in body) if (!(k in pend)) release(k);
@@ -1037,6 +1041,7 @@ function applyStatus(s) {
   st = s;
   if (s.view_hz == null && serverView != null && !held("view") && !gesture) viewC = null;
   serverView = s.view_hz;
+  if (s.view_hz == null && !held("freq") && !gesture) leaveView(s.freq);
   if (switching && s.profile === switching.name) finishSwitch();
   if (!held("freq")) localFreq = s.freq;
   if (!held("mode")) localMode = s.mode;
@@ -1177,11 +1182,19 @@ function renderHead() {
 
 // ---------------------------------------------------------------- tuning controls
 function clampF(f) { return Math.max(FMIN, Math.min(FMAX, f)); }
-function tuneTo(f) {
+// browsing ends when the dial goes where what's shown can't reach
+function leaveView(f) { if (viewC != null && Math.abs(viewC - f) > 400000) { viewC = null; renderBack(); } }
+function tuneTo(f, mode) {
   f = Math.round(clampF(f));
+  leaveView(f);
   localFreq = f; renderFreq();
-  tune({freq: f}, 0);
+  if (mode && mode !== localMode) { showMode(mode); tune({freq: f, mode: mode}, 0); }
+  else tune({freq: f}, 0);
 }
+// A typed frequency in the FM broadcast band is a station, whatever mode the
+// dial was in: 105.3 typed on AM would otherwise stay on AM. Elsewhere, and
+// when stepping or scrolling, the mode is the person's to pick.
+function typedMode(hz) { return hz >= 87.5e6 && hz <= 108e6 ? "WFM" : null; }
 function stepBy(n) {
   if (localFreq == null || conn !== "ok") return;
   const q = localFreq / step, e = 1e-6;
@@ -1216,19 +1229,23 @@ $("entry").onsubmit = e => {
   if (f == null) { showMsg("Not a frequency: " + t.trim() + ". Type MHz (7.078), kHz (14074) or Hz (7078000)."); return; }
   if (f < FMIN || f > FMAX) { showMsg("Out of range: rxd tunes 0.1 to 1700 MHz."); return; }
   inp.value = ""; inp.blur();
-  tuneTo(f);
+  tuneTo(f, typedMode(f));
   entryText = t.trim();
 };
 
+function showMode(m) {
+  localMode = m;
+  for (const x of $("modes").children) x.setAttribute("aria-pressed", String(x.dataset.m === m));
+  renderHead();
+  release("bandwidth");
+}
 for (const m of MODES) {
   const b = document.createElement("button");
-  b.type = "button"; b.className = "btn"; b.textContent = m; b.dataset.m = m;
+  // FM reads NFM, as in the header: "FM" alone looks like broadcast FM (WFM)
+  b.type = "button"; b.className = "btn"; b.textContent = modeWord(m); b.dataset.m = m;
   b.onclick = () => {
     if (m === localMode) return;
-    localMode = m;
-    for (const x of $("modes").children) x.setAttribute("aria-pressed", String(x.dataset.m === m));
-    renderHead();
-    release("bandwidth");
+    showMode(m);
     tune({mode: m}, 0);
   };
   $("modes").appendChild(b);
@@ -4084,7 +4101,7 @@ function fNotes(d, x) {
     if (Array.isArray(d.problems)) for (const p of d.problems.slice(0, 3)) if (typeof p === "string" && p) out.push(["▲ " + p.slice(0, 200)]);
     if (x.run && F.cAsk && F.hdg === null) out.push(["◌ Standing still, so there's no heading.", ["Use this phone's compass", fCompassAsk]]);
   }
-  if (F.bare && !(F.pre && F.maps && fJobLive(F.maps.job))) out.push(["◌ No " + fLayerName(F.layer).toLowerCase() + " map here, so this is a distance grid.", F.pre || x.run ? null : ["Preload maps", () => fPreload(true)]]);
+  if (F.bare && !(F.pre && F.maps && fJobLive(F.maps.job))) out.push(["◌ No " + (fLayer() === "default" ? "detailed" : fLayerName(F.layer).toLowerCase()) + " map here, so this is a distance grid.", F.pre || x.run ? null : ["Preload maps", () => fPreload(true)]]);
   const key = JSON.stringify(out.map(n => [n[0], n[1] && n[1][0]])), box = $("fNotes");
   if (box.dataset.key !== key) {
     box.dataset.key = key; box.textContent = "";
@@ -4162,7 +4179,9 @@ function fAim() {
   const c = F.me || F.centre;
   if (!F.o || (!c && F.follow && !F.pre)) {
     const h = fHome();
-    if (!F.o || F.o.lat !== h[0] || F.o.lon !== h[1]) { fSetOrigin(h[0], h[1]); T.x = T.y = 0; T.s = h[2]; }
+    // with no maps preloaded, as close as the world map is still a map
+    const far = F.maps && fLayer() === "default" ? 256 * Math.pow(2, fWorldMax() + 0.5) : 0, key = h.join() + "," + far;
+    if (!F.o || F.homeAt !== key) { fSetOrigin(h[0], h[1]); T.x = T.y = 0; T.s = far ? Math.min(h[2], far / F.o.c) : h[2]; F.homeAt = key; }
     fGo(true); return;
   }
   if (c) { T.mx = c[0]; T.my = c[1]; }
@@ -4263,7 +4282,10 @@ function fMapsApply(d) {
   // new tiles on disk: forget what wasn't there
   if (!was || ended || was.areas.length !== F.maps.areas.length) for (const [k, t] of F_TILES) if (t.st === "none") F_TILES.delete(k);
   fRenderLayers(); fRenderPre(); fDrawSoon();
+  if (F.follow && !F.pre && !F.me && !F.centre) fAim();
 }
+
+function fWorldMax() { const l = fLayerDoc("default"); return l && num(l.max) ? l.max : 6; }
 
 // Tiles as rxd has them: "load", "ok" (bmp, or geo for Street), "none" (not on
 // the uConsole) or "err" (no answer, tried again in a while). Six at a time;
@@ -4472,7 +4494,7 @@ function fDraw() {
   fDrawGrid(g, C);
   const id = fLayer(), sum = fDrawTiles(g, C, C.dark);
   fTrim();
-  const bare = id !== "default" && sum.want > 0 && !sum.got && !sum.waiting || (id !== "default" && !!F.maps && !sum.want);
+  const bare = id !== "default" && sum.want > 0 && !sum.got && !sum.waiting || !!F.maps && !sum.want;
   if (bare !== F.bare && !(sum.waiting && !sum.got)) { F.bare = bare; F.layer = F.layer || id; fRender(); }
   const at = $("fAttr"); at.hidden = !F.by; setText(at, F.by);
   if (!F.pre) fDrawSearch(g, C, d); else fDrawSquare(g, C);

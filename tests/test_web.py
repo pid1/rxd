@@ -51,6 +51,22 @@ class Switch(unittest.TestCase):
         self.assertNotIn("bpSideOn", html)
 
 
+class Tuning(unittest.TestCase):
+    def test_a_typed_broadcast_frequency_is_wfm(self):
+        html = page()
+        self.assertIn("tuneTo(f, typedMode(f));", html)
+        self.assertIn("b.textContent = modeWord(m)", html)
+        self.assertIn("WFM is broadcast FM radio.", html)
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("no node")
+        fn = re.search(r"^function typedMode.*$", html, re.M)[0]
+        hz = [87.4e6, 87.5e6, 105.3e6, 108e6, 108.1e6, 5.99e6, 146.52e6]
+        out = subprocess.run([node, "-e", fn + "console.log(JSON.stringify(%s.map(typedMode)))" % json.dumps(hz)],
+                             capture_output=True, text=True, check=True, timeout=30).stdout
+        self.assertEqual(json.loads(out), [None, "WFM", "WFM", "WFM", None, None, None])
+
+
 class Fallback(unittest.TestCase):
     def test_the_fallback_dongle_is_said(self):
         html = page()

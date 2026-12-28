@@ -102,10 +102,13 @@ radio help
 - **Each one resumes:** switching saves the profile being left, into
   `~/.config/rxd/radio/NAME.json`. The defaults are in `radio` and the station
   file, and are only starting points.
-- **Channels stay channels:** a CB, GMRS/FRS or NOAA weather channel keeps its
-  frequency and mode. Tuned away from it, leaving it saves nothing into it, and
-  `radio save cb19` refuses (save under a new name instead); on the channel,
-  its gain, squelch and audio are saved as any profile's are.
+- **Stations, channels and digital bands stay themselves:** a station from the
+  station file, a CB, GMRS/FRS or NOAA weather channel, and a JS8 or WSPR band
+  keep their frequency and mode (a JS8 band may sit up to 20 kHz off its usual
+  dial). Tuned away from it, leaving it saves nothing into it, and `radio save
+  cb19` refuses (save under a new name instead); on it, its gain, squelch and
+  audio are saved as any profile's are. `vhf`, `uhf` and the profiles you save
+  yourself resume wherever they were tuned.
 - **rxd reads only NAME.json:** `radio` writes the merged profile there
   before it starts `rxd@NAME`. Edit it while it plays and
   `systemctl --user kill -s HUP rxd@NAME` re-reads it.
@@ -160,7 +163,9 @@ them all. Local ones go in the station file.
 rxd chooses the JS8 or WSPR band itself when its **band plan** is on Auto
 (the Digital view of the browser UI, `a` in `rxd-tui`, or
 `POST /api/v1/bands {"plan": "auto"}`). On Manual it stays put. Picking a
-band yourself, from a picker or with `radio NAME`, sets it to Manual.
+band yourself, from a picker or with `radio NAME`, sets it to Manual, and so
+does tuning by hand (a frequency or a mode), so Auto never takes the radio back
+from someone using it. A first start on a voice or music profile is Manual too.
 
 - **With internet** it ranks the bands by Albireo's calculated band
   conditions from albireo.cygnusstrategy.com (SFI, A and K, day and night per
@@ -566,6 +571,20 @@ hold other stations' callsigns, so they stay out of git:
 `RXD_JS8_REAL=DIR` runs the decoder over a directory of them. Nothing in the
 tests reaches the network, and none of them reads the machine's own
 station file.
+
+`test_e2e_web.py` and `test_e2e_tui.py` use both clients as a person does: a
+real rxd on a synthesized receiver (tests/live.py), the page in headless
+Chrome (tests/browser.py, no packages needed) and rxd-tui in a terminal of its
+own, moving between stations, modes, bands and views. The page's tests need
+Chrome or Chromium, on `PATH` or at `$CHROME`, and are skipped without it.
+`RXD_E2E=1` fails instead of skipping, and `RXD_E2E=0` leaves all of them out;
+they take several minutes, so CI runs them in jobs of their own. One group:
+
+```
+cd tests && python3 -m unittest test_e2e_web.Manual
+```
+
+A new feature needs the same: see AGENTS.md.
 
 ## Not done yet
 

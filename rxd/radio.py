@@ -267,11 +267,13 @@ PROFILES = {
     **{n: station_profile(p) for n, p in STATION.profiles.items()},
 }
 ALIASES["wx1"] = "noaa"
-# Channels are frequencies: a CB, GMRS/FRS or weather channel keeps its own
-# frequency and mode whatever was tuned while it ran. Its other settings
-# (gain, squelch, audio) are saved as any profile's are, while on the channel.
-# A station-file profile of the same name is the station's, not a channel.
-FIXED = frozenset(n for n in ("noaa", *CHANNELS) if n not in STATION.profiles)
+# Profiles that are a frequency: the CB, GMRS/FRS and weather channels, the
+# station file's own stations, and the JS8 and WSPR bands (which decode nothing
+# anywhere else). They keep their frequency and mode whatever was tuned while
+# they ran; other settings (gain, squelch, audio) are saved as any profile's
+# are, while on it. vhf, uhf and profiles saved by hand go where they're tuned.
+FIXED = frozenset(n for n in PROFILES if n not in ("vhf", "uhf") or n in STATION.profiles)
+JS8_REACH = 20e3   # a JS8 net a little off the band's usual dial is still that band
 
 # Where each built-in profile is listed (`radio --json`'s "group", the
 # browser's Listen view).
@@ -339,11 +341,14 @@ def profile(name):
     p.pop("volume", None)  # rxd starts its speaker muted; see capture()
     if not p:
         die("no profile '%s' (have: %s)" % (name, ", ".join(known())))
-    if name in FIXED:  # a channel saved off its frequency (before 0.6.1) is the channel again
-        ch = PROFILES[name]
+    if name in FIXED and not on_channel(name, {"freq": p.get("frequency"), "mode": p.get("demod")}):
+        ch = PROFILES[name]     # saved off its frequency (before 0.7.2): itself again
         if p.get("demod") != ch["demod"]:   # and its bandwidth was the other mode's
-            p["demod_settings"] = dict(p.get("demod_settings") or {},
-                                       bandwidth=ch["demod_settings"]["bandwidth"])
+            bw = (ch.get("demod_settings") or {}).get("bandwidth")
+            p["demod_settings"] = dict(p.get("demod_settings") or {})
+            p["demod_settings"].pop("bandwidth", None)
+            if bw is not None:
+                p["demod_settings"]["bandwidth"] = bw
         p["frequency"], p["demod"] = ch["frequency"], ch["demod"]
     return p
 
@@ -567,13 +572,15 @@ def on_channel(name, st):
     """Whether rxd (status st) is still on channel name's frequency and mode."""
     ch = PROFILES[name]
     f = st.get("freq")
-    return f is not None and abs(float(f) - ch["frequency"]) < 1 and \
+    reach = JS8_REACH if decoder(ch) == "js8" else 1
+    return f is not None and abs(float(f) - ch["frequency"]) < reach and \
         st.get("mode", ch["demod"]) == ch["demod"]
 
 
 def save_into(name, st):
     """Save rxd's tuning (status st) into profile name, when it belongs there:
-    a channel tuned off its frequency keeps what it had."""
+    a channel, or a station from the station file, tuned off its frequency
+    keeps what it had. "105.3 FM" left on 21.2 MHz is still 105.3 FM."""
     if name in FIXED and not on_channel(name, st):
         return False
     store(name, capture(profile(name), st))
