@@ -836,6 +836,8 @@ class SwitchTrouble(Web):
         """Before 0.5.0 it only said which way the switch should be."""
         self.p.until("document.querySelector('#sw').hidden", 30)
         self.rig.post("bands", {"plan": "manual"})
+        time.sleep(3)                           # a band the plan was already on its way to
+        self.p.until("document.querySelector('#sw').hidden && document.querySelector('#conn').innerText.includes('Connected')", 30)
         self.view("listen")
         self.p.js("window.hook = {status: {merge: {upconverter: {position: null}}},"
                   " 'POST profile': {status: 202, doc: {switching: 'am-820'}}}; 0")
