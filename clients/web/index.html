@@ -712,6 +712,7 @@ body[data-view=find] .wrap>.kp,body[data-view=find] .wrap>.banner,body[data-view
 <fieldset id="ctl2" class="sec" data-v="manual" disabled>
   <div class="sech"><h2>Mode</h2></div>
   <div class="mgrid" role="group" aria-label="Mode" id="modes"></div>
+  <p class="note">WFM is broadcast FM radio. NFM is two-way voice and weather.</p>
   <div class="sech" style="margin-top:28px"><h2>Levels</h2></div>
   <div class="rl" id="sliders">
     <div class="sl"><div class="lbl"><label for="bw">Bandwidth</label><span id="bwV" class="val num">—</span></div>
@@ -1177,11 +1178,16 @@ function renderHead() {
 
 // ---------------------------------------------------------------- tuning controls
 function clampF(f) { return Math.max(FMIN, Math.min(FMAX, f)); }
-function tuneTo(f) {
+function tuneTo(f, mode) {
   f = Math.round(clampF(f));
   localFreq = f; renderFreq();
-  tune({freq: f}, 0);
+  if (mode && mode !== localMode) { showMode(mode); tune({freq: f, mode: mode}, 0); }
+  else tune({freq: f}, 0);
 }
+// A typed frequency in the FM broadcast band is a station, whatever mode the
+// dial was in: 105.3 typed on AM would otherwise stay on AM. Elsewhere, and
+// when stepping or scrolling, the mode is the person's to pick.
+function typedMode(hz) { return hz >= 87.5e6 && hz <= 108e6 ? "WFM" : null; }
 function stepBy(n) {
   if (localFreq == null || conn !== "ok") return;
   const q = localFreq / step, e = 1e-6;
@@ -1216,19 +1222,23 @@ $("entry").onsubmit = e => {
   if (f == null) { showMsg("Not a frequency: " + t.trim() + ". Type MHz (7.078), kHz (14074) or Hz (7078000)."); return; }
   if (f < FMIN || f > FMAX) { showMsg("Out of range: rxd tunes 0.1 to 1700 MHz."); return; }
   inp.value = ""; inp.blur();
-  tuneTo(f);
+  tuneTo(f, typedMode(f));
   entryText = t.trim();
 };
 
+function showMode(m) {
+  localMode = m;
+  for (const x of $("modes").children) x.setAttribute("aria-pressed", String(x.dataset.m === m));
+  renderHead();
+  release("bandwidth");
+}
 for (const m of MODES) {
   const b = document.createElement("button");
-  b.type = "button"; b.className = "btn"; b.textContent = m; b.dataset.m = m;
+  // FM reads NFM, as in the header: "FM" alone looks like broadcast FM (WFM)
+  b.type = "button"; b.className = "btn"; b.textContent = modeWord(m); b.dataset.m = m;
   b.onclick = () => {
     if (m === localMode) return;
-    localMode = m;
-    for (const x of $("modes").children) x.setAttribute("aria-pressed", String(x.dataset.m === m));
-    renderHead();
-    release("bandwidth");
+    showMode(m);
     tune({mode: m}, 0);
   };
   $("modes").appendChild(b);
