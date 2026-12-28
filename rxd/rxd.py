@@ -4001,8 +4001,9 @@ def tile_file(root, path):
 
 
 # GET /api/v1/tiles/LAYER/Z/X/Y: the layers someone preloaded (maps.py), and
-# "default", the tree above by that name.
-LAYER_PATH = re.compile(r"^/tiles/(default|street|terrain|satellite)/(\d{1,2})/(\d{1,7})/(\d{1,7})"
+# "default", the tree above by that name. "overview" is what's behind the area
+# picker, for the places someone has looked at there.
+LAYER_PATH = re.compile(r"^/tiles/(default|overview|street|terrain|satellite)/(\d{1,2})/(\d{1,7})/(\d{1,7})"
                         r"(?:\.(?:png|jpg|jpeg|webp|mvt))?$")
 
 
@@ -4686,13 +4687,14 @@ class Api(BaseHTTPRequestHandler):
         if m is None:
             return self.send(503, self.NO_MAPS)
         try:
-            doc = self.small_body(("action", "name", "center", "km", "layers", "estimate"))
+            doc = self.small_body(("action", "name", "center", "km", "height_km", "layers",
+                                   "estimate", "keep", "bbox", "zoom"))
             action, code = doc.get("action"), 200
             estimate = doc.get("estimate", False)
-            fields = {"preload": {"name", "center", "km", "layers", "estimate"}, "cancel": set(),
-                      "delete": {"name"}}
+            fields = {"preload": {"name", "center", "km", "height_km", "layers", "estimate"},
+                      "cancel": {"keep"}, "delete": {"name"}, "overview": {"bbox", "zoom"}}
             if not isinstance(action, str) or action not in fields:
-                raise ValueError("action must be preload, cancel or delete")
+                raise ValueError("action must be preload, cancel, delete or overview")
             extra = set(doc) - fields[action] - {"action"}
             if extra:
                 raise ValueError("%s takes no %s" % (action, ", ".join(sorted(extra))))
@@ -4700,11 +4702,13 @@ class Api(BaseHTTPRequestHandler):
                 raise ValueError("estimate must be true or false")
             if action == "preload" and estimate:
                 return self.send(200, {"estimate": m.estimate(doc)})
+            if action == "overview":
+                return self.send(200, {"overview": m.overview(doc)})
             if action == "preload":
                 m.preload(doc)
                 code = 202
             elif action == "cancel":
-                m.cancel()
+                m.cancel(doc.get("keep", False))
             else:
                 m.delete(doc.get("name"))
         except maps_mod.Conflict as e:

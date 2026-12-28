@@ -55,6 +55,7 @@ jobs:
           - test_e2e_web.Digital
           - test_e2e_web.Switch test_e2e_web.SwitchTrouble test_e2e_web.FirstStart
           - test_e2e_web.Settings test_e2e_web.Find test_e2e_web.Phone
+          - test_e2e_web.Preload test_e2e_web.PreloadPhone
           - test_e2e_tui.Manual test_e2e_tui.Switch
           - test_e2e_tui.Listen test_e2e_tui.Digital test_e2e_tui.Together
     steps:

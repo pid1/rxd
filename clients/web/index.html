@@ -400,13 +400,28 @@ body[data-view=find] .wrap>.kp,body[data-view=find] .wrap>.banner,body[data-view
 #fPre{display:flex;flex-direction:column;gap:14px}
 #fPre .lc{margin-bottom:8px}
 #fPre .row{flex-wrap:wrap}
-.fstep{display:grid;grid-template-columns:56px 1fr 56px;gap:8px;align-items:center;text-align:center}
-.fstep .btn{text-align:center;font-size:22px}
-.fstep b{font:700 18px var(--f-mono)}
+#fPre[hidden]{display:none}
+#fSizes{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+#fSizes .btn{text-align:center;padding:0;min-width:0;min-height:52px;font-size:18px}
+.fsz{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+#fKm{font:700 16px/1.3 var(--f-mono)}
+#fExact summary{-webkit-tap-highlight-color:transparent;font:600 15px/1.3 var(--f-head);color:var(--verdigris-deep);min-height:44px;display:flex;align-items:center;cursor:pointer;text-decoration:underline;text-underline-offset:3px;list-style:none}
+#fExact summary::-webkit-details-marker{display:none}
+#fExact summary::before{content:"+";font:700 18px var(--f-mono);width:20px;text-decoration:none}
+#fExact[open] summary::before{content:"\2212"}
+.fstep{display:grid;grid-template-columns:3.2em 52px 1fr 52px;gap:8px;align-items:center;margin-bottom:8px}
+.fstep .btn{text-align:center;font-size:22px;padding:0;min-height:48px}
+.fstep b{font:700 17px var(--f-mono);text-align:center}
+#fExact .row2 .btn{min-height:48px;padding:6px 12px}
+/* the area being picked: drawn on the map, and here for the keyboard */
+#fBox{position:absolute;pointer-events:none}
+#fBox:focus-visible{outline:3px solid var(--verdigris);outline-offset:5px}
+#find.pre #fLay,#find.pre #fNorth{display:none}
+#find.pre #fZoom{display:grid;top:14px}
 #fPreL{display:grid;gap:8px}
 #fPreL .btn,#fAreas .btn{min-height:48px}
 #fAreas .row{display:flex;align-items:center;gap:8px 14px}
-#fAreas .row>span{flex:1 1 150px;min-width:0;overflow-wrap:anywhere}
+#fAreas .row>span{flex:1 1 100%;min-width:0;overflow-wrap:anywhere}
 .fbar{height:10px;background:var(--rule-soft);border:1px solid var(--rule);margin:8px 0}
 .fbar i{display:block;height:100%;width:0;background:var(--verdigris)}
 #fSave{display:flex;flex-wrap:wrap;gap:0 18px;align-items:center}
@@ -471,13 +486,14 @@ body[data-view=find] .wrap>.kp,body[data-view=find] .wrap>.banner,body[data-view
   #fRest{padding:8px 16px;border:0;border-top:1px solid var(--ink);gap:10px;overflow:visible}
   #fRows{border:0}#fRows>*+*{border:0}
   #fRest #fRows .row{padding:3px 0}
-  #fRows .wideonly,#fZoom,#fMore.wideonly{display:none}
+  #fRows .wideonly,#find:not(.pre) #fZoom,#fMore.wideonly{display:none}
   .narrow{display:inline}
   .fchips{top:10px;left:10px;max-width:calc(100% - 20px)}
   .fchips button{padding:4px 10px}
   .fchips small{font-size:11px}
   #fNorth{top:66px;right:10px}
   #find.pre #fMap{height:48vh}
+  #find.pre #fZoom{top:8px;right:8px;grid-auto-flow:column}
   #find.pre{grid-template-rows:auto auto auto}
 }
 </style>
@@ -543,6 +559,7 @@ body[data-view=find] .wrap>.kp,body[data-view=find] .wrap>.banner,body[data-view
   <div id="fBig"><p id="fDist" class="words">Find</p><p id="fDir"></p></div>
   <div id="fMap">
     <canvas id="fCan" tabindex="0" role="application" aria-label="Map of your position and the likely area. Drag to pan, pinch or scroll to zoom; arrow keys pan, plus and minus zoom, F follows you."></canvas>
+    <div id="fBox" tabindex="0" role="application" hidden></div>
     <div id="fLay" class="fchips" role="group" aria-label="Map layer"></div>
     <svg id="fNorth" viewBox="-23 -23 46 46" role="img" aria-label="North"><circle r="21"/><g id="fNeedle"><path d="M0 -17L5 -6H-5Z"/><text y="9" text-anchor="middle">N</text></g></svg>
     <div id="fZoom" role="group" aria-label="Map zoom"><button type="button" class="btn zb" id="fIn" aria-label="Zoom the map in">+</button><button type="button" class="btn zb" id="fOut" aria-label="Zoom the map out">−</button></div>
@@ -568,14 +585,19 @@ body[data-view=find] .wrap>.kp,body[data-view=find] .wrap>.banner,body[data-view
     <div id="fSure" hidden><p class="v">▲ Discard this search and its track? This can't be undone.</p><div class="row2" style="margin-top:8px"><button type="button" class="btn" id="fSureYes">Discard it</button><button type="button" class="btn pri" id="fSureNo">Keep it</button></div></div>
     <p id="fMsg" class="msg" role="alert" style="margin:0" hidden></p>
     <div id="fSave" hidden><span>Save as</span><a id="fGeo" download>GeoJSON</a><a id="fGpx" download>GPX</a></div>
-    <div id="fMore" class="wideonly"><button type="button" class="btn wide" id="fPreGo">Preload maps<small>Download an area while you have internet</small></button></div>
+    <div id="fMore" class="wideonly"><button type="button" class="btn wide" id="fPreGo">Preload maps<small id="fPreGoS">Download an area while you have internet</small></button></div>
     <div id="fPre" hidden>
-      <div><p class="lc">Size of the square</p><div class="fstep"><button type="button" class="btn" id="fKmDn" aria-label="Smaller square">−</button><b id="fKm" role="status"></b><button type="button" class="btn" id="fKmUp" aria-label="Larger square">+</button></div></div>
-      <div><p class="lc">Layers</p><div id="fPreL" role="group" aria-label="Layers to download"></div><p class="note">Terrain and satellite cover the US only.</p></div>
+      <div><div class="fsz"><p class="lc" id="fSizeL">Miles across</p><b id="fKm" role="status"></b></div><div id="fSizes" role="group" aria-labelledby="fSizeL"></div>
+        <details id="fExact"><summary>Use buttons instead</summary>
+          <div class="fstep" role="group" aria-label="Width"><span>Wide</span><button type="button" class="btn" id="fWDn" aria-label="Narrower">−</button><b id="fWv"></b><button type="button" class="btn" id="fWUp" aria-label="Wider">+</button></div>
+          <div class="fstep" role="group" aria-label="Height"><span>Tall</span><button type="button" class="btn" id="fHDn" aria-label="Shorter">−</button><b id="fHv"></b><button type="button" class="btn" id="fHUp" aria-label="Taller">+</button></div>
+          <div class="row2"><button type="button" class="btn" id="fHere">Middle of the map</button><button type="button" class="btn" id="fAtMe" hidden>Around you</button></div>
+        </details></div>
+      <div><p class="lc">Layers</p><div id="fPreL" role="group" aria-label="Layers to download"></div><p class="note" id="fCoreS" hidden>The dashed box has the closest detail.</p></div>
       <div><p class="lc"><label for="fName">Name</label></p><input type="text" id="fName" maxlength="40" autocomplete="off"></div>
       <button type="button" class="btn big pri" id="fDown">Download<small id="fEst" role="status"></small></button>
+      <div id="fJob" hidden><p id="fJobT" class="v"></p><div class="fbar" id="fJobB" role="progressbar" aria-label="Map download" aria-valuemin="0" aria-valuemax="100"><i></i></div><p id="fJobL" class="note" style="margin:0 0 10px"></p><button type="button" class="btn wide" id="fJobX">Stop download</button></div>
       <p id="fPreMsg" class="msg" role="status" style="margin:0" hidden></p>
-      <div id="fJob" hidden><p id="fJobT" class="v"></p><div class="fbar" id="fJobB" role="progressbar" aria-label="Map download" aria-valuemin="0" aria-valuemax="100"><i></i></div><button type="button" class="btn wide" id="fJobX">Cancel download</button></div>
       <div id="fAreasW"><p class="lc">On the uConsole</p><div id="fAreas" class="rl"></div></div>
       <button type="button" class="btn wide" id="fPreX">Back to Find</button>
     </div>
@@ -3864,7 +3886,7 @@ function mvtDecode(u8) {
 const F = {avail: null, ver: undefined, on: false, doc: null, id: null, seq: 0, okAt: 0, saidAt: 0, fails: 0, timer: 0, busy: false, gen: 0, acting: false,
   o: null, me: null, last: null, fix: null, fixAt: 0, hdg: null, follow: true, pre: false, stale: false, sure: false, msg: "",
   area: null, areaKey: "", areaN: 0, centre: null, pts: [], path: null, minStep: 2, w: 0, h: 0, low: 0, raf: 0, anim: null, frameAt: 0, drawn: false,
-  layer: load("findLayer") || "", maps: null, mapsTimer: 0, mapsBusy: false, bare: false, cAsk: false, cOn: false, cDeg: null, cAt: -1e9, cDrawn: -1e9, cRaw: null};
+  layer: load("findLayer") || "", maps: null, mapsTimer: 0, mapsBusy: false, bare: false, box: null, core: 0, est: null, over: new Set(), overAsked: new Set(), overTimer: 0, overBusy: false, overSlow: false, overMsg: "", overAt: -1e9, cAsk: false, cOn: false, cDeg: null, cAt: -1e9, cDrawn: -1e9, cRaw: null};
 const V = {x: 0, y: 0, s: 0.35, rot: 0, mx: 0, my: 0}, T = {x: 0, y: 0, s: 0.35, rot: 0, mx: 0, my: 0};
 const fCan = $("fCan"), fMapEl = $("fMap"), fg = fCan.getContext("2d");
 const F_ORANGE = "#e07410", F_CORE = "#8A3D00", F_TRACK = "#1f6f5c", F_WHITE = "#ffffff", F_INK = "#15191f";
@@ -4032,7 +4054,7 @@ function fSync() {
   if (on === F.on) return;
   F.on = on;
   if (on) { fSize(); fRender(); fAim(); fPoll(); fMaps(); fTick(); }
-  else { clearTimeout(F.timer); clearTimeout(F.mapsTimer); fPreload(false); }
+  else { clearTimeout(F.timer); clearTimeout(F.mapsTimer); clearTimeout(F.overTimer); fPreload(false); }
   fCompassUse();
 }
 // the one thing that changes with no word from rxd: how old what's shown is
@@ -4082,9 +4104,11 @@ function fRender() {
   $("fSave").hidden = s !== "stopped" || pre;
   $("fMore").hidden = pre; $("fMore").className = run ? "wideonly" : "";
   $("fPre").hidden = !pre;
-  if (pre) { $("fRows").hidden = true; setText($("fDist"), "Preload maps", "words"); setText($("fDir"), "Move the map until the square covers your area"); }
+  if (pre) { $("fRows").hidden = true; setText($("fDist"), "Preload maps", "words"); setText($("fDir"), "Drag the box over your area"); }
   setText($("fMsg"), F.msg); $("fMsg").hidden = !F.msg;
-  $("fFollow").hidden = F.follow || pre;
+  const job = F.maps && F.maps.job;
+  setText($("fPreGoS"), fJobLive(job) ? fJobWords(job) : "Download an area while you have internet");
+  $("fFollow").hidden = F.follow || pre; $("fBox").hidden = !pre || !F.box;
   if (pre) fRenderPre();
   fNotes(d, {down: down, run: run, fix: fix, air: air, clipped: !!(run && sig && sig.clipped)});
 }
@@ -4101,7 +4125,9 @@ function fNotes(d, x) {
     if (Array.isArray(d.problems)) for (const p of d.problems.slice(0, 3)) if (typeof p === "string" && p) out.push(["▲ " + p.slice(0, 200)]);
     if (x.run && F.cAsk && F.hdg === null) out.push(["◌ Standing still, so there's no heading.", ["Use this phone's compass", fCompassAsk]]);
   }
-  if (F.bare && !(F.pre && F.maps && fJobLive(F.maps.job))) out.push(["◌ No " + (fLayer() === "default" ? "detailed" : fLayerName(F.layer).toLowerCase()) + " map here, so this is a distance grid.", F.pre || x.run ? null : ["Preload maps", () => fPreload(true)]]);
+  if (F.pre && F.overMsg) out.push(["▲ " + F.overMsg, ["Try again", () => { F.overMsg = ""; F.overAt = -1e9; fRender(); fOverSoon(0); }]]);
+  else if (F.pre && F.overSlow) out.push(["◌ Loading towns and roads"]);
+  if (F.bare && !F.pre) out.push(["◌ No " + (fLayer() === "default" ? "detailed" : fLayerName(F.layer).toLowerCase()) + " map here, so this is a distance grid.", x.run ? null : ["Preload maps", () => fPreload(true)]]);
   const key = JSON.stringify(out.map(n => [n[0], n[1] && n[1][0]])), box = $("fNotes");
   if (box.dataset.key !== key) {
     box.dataset.key = key; box.textContent = "";
@@ -4239,7 +4265,11 @@ function fSize() {
 // ---- map layers
 const F_LAYERS = [["default", "Default"], ["street", "Street"], ["terrain", "Terrain"], ["satellite", "Satellite"]];
 function fLayerName(id) { const x = F_LAYERS.find(l => l[0] === id); return x ? x[1] : id; }
-function fLayerDoc(id) { return (F.maps && F.maps.layers.find(l => l.id === id)) || null; }
+// Towns and roads to pick an area on: rxd fetches these when someone opens
+// Preload maps, the few tiles on screen. F.over is which of them are here.
+const F_OVER = {id: "overview", min: 5, max: 12, format: "mvt", available: true, attribution: "Protomaps © OpenStreetMap contributors"};
+function fLayerDoc(id) { return id === "overview" ? F_OVER : (F.maps && F.maps.layers.find(l => l.id === id)) || null; }
+function fOverZoom(zf) { return Math.max(F_OVER.min, Math.ceil(zf + 0.2)); }
 // the one picked, if it's here; else the most useful one that is
 function fLayer() {
   const ok = id => { const l = fLayerDoc(id); return !!(l && l.available); };
@@ -4278,10 +4308,10 @@ function fMapsApply(d) {
   const had = F.maps && fJobLive(F.maps.job) ? F.maps.job : null, was = F.maps;
   F.maps = {layers: d.layers.filter(l => l && typeof l.id === "string"), areas: Array.isArray(d.areas) ? d.areas.filter(Boolean) : [], job: d.job || null};
   const job = F.maps.job, ended = !!had && !fJobLive(job);
-  if (ended) F.preMsg = job && job.state === "failed" ? "✕ " + had.name + " stopped: " + (job.error || "no reason given") : job && job.state === "done" ? "✓ Downloaded " + had.name + "." : "■ Download cancelled.";
+  if (ended) F.preMsg = job && job.state === "failed" ? fFailed(job) : job && job.state === "done" ? "✓ Downloaded " + had.name + "." : F.maps.areas.some(a => a.name === had.name) ? "■ Stopped. What came down is kept: Resume carries on from there." : "■ Download cancelled.";
   // new tiles on disk: forget what wasn't there
   if (!was || ended || was.areas.length !== F.maps.areas.length) for (const [k, t] of F_TILES) if (t.st === "none") F_TILES.delete(k);
-  fRenderLayers(); fRenderPre(); fDrawSoon();
+  fRenderLayers(); fRenderPre(); if (!F.pre) fRender(); fDrawSoon();
   if (F.follow && !F.pre && !F.me && !F.centre) fAim();
 }
 
@@ -4309,10 +4339,13 @@ function fTile(layer, z, x, y, ask) {
 }
 // No asking for tiles outside every area that was preloaded
 function fCovered(layer, z, x, y) {
+  if (layer === "overview") return F.over.has(z + "/" + x + "/" + y);
   const has = layer === "default" || !F.maps ? [] : F.maps.areas.filter(a => Array.isArray(a.layers) && a.layers.indexOf(layer) >= 0 && Array.isArray(a.bbox) && a.bbox.length === 4 && a.bbox.every(num));
   if (!has.length) return true;
   const n = Math.pow(2, z), w = x / n * 360 - 180, e = (x + 1) / n * 360 - 180, top = unmercY(y / n * MTILE, 0), bot = unmercY((y + 1) / n * MTILE, 0);
-  return has.some(a => e >= a.bbox[0] && w <= a.bbox[2] && top >= a.bbox[1] && bot <= a.bbox[3]);
+  // a large area has its closest zooms around the middle only
+  const reach = a => { const d = a.detail && a.detail[layer], k = Array.isArray(d) && d.find(q => q && q.zoom >= z); return k && Array.isArray(k.bbox) ? k.bbox : a.bbox; };
+  return has.map(a => ({bbox: reach(a)})).some(a => e >= a.bbox[0] && w <= a.bbox[2] && top >= a.bbox[1] && bot <= a.bbox[3]);
 }
 async function fFetchTile(layer, key) {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 10000);
@@ -4320,7 +4353,7 @@ async function fFetchTile(layer, key) {
     const r = await fetch(API + "/tiles/" + key, {signal: ctl.signal});
     if (!r.ok || r.status === 204) throw Object.assign(new Error("no tile"), {gone: r.status === 404 || r.status === 204});
     const l = fLayerDoc(layer);
-    if ((l && l.format === "mvt") || layer === "street") {
+    if (l && l.format === "mvt" || layer === "street") {
       let buf = new Uint8Array(await r.arrayBuffer());
       if (buf[0] === 31 && buf[1] === 139 && window.DecompressionStream)
         buf = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
@@ -4334,7 +4367,7 @@ async function fFetchTile(layer, key) {
 }
 function fTrim() {
   for (const [k, t] of F_TILES) { if (F_TILES.size <= 260) break; if (t.st === "load") continue; if (t.bmp && t.bmp.close) t.bmp.close(); F_TILES.delete(k); }
-  for (const k of F_STREET.keys()) { if (F_STREET.size <= 24) break; F_STREET.delete(k); }
+  for (const k of F_STREET.keys()) { if (F_STREET.size <= Math.max(24, F.srcs ? F.pics + 4 : 0)) break; F_STREET.delete(k); }
 }
 // The best there is for a tile: itself, else (an area preloaded in less detail,
 // or one still coming) the nearest wider one that's here.
@@ -4347,14 +4380,16 @@ function fBest(layer, lo, z, x, y) {
   }
   return {t: null, waiting: waiting};
 }
-function fDrawTiles(g, C, dark) {
-  const id = fLayer(), l = fLayerDoc(id), street = id === "street", size = street ? 512 : 256;
-  F.srcs = new Map(); F.by = "";
+function fDrawTiles(g, C, dark, id) {
+  const l = fLayerDoc(id), street = id === "street" || id === "overview", size = street ? 512 : 256;
+  F.srcs = new Map(); F.by = ""; F.pics = 0;
   if (!l || !l.available) return {want: 0, got: 0, waiting: 0};
   const lo = num(l.min) ? l.min : 0, hi = num(l.max) ? l.max : 15, zf = Math.log2(V.s * F.o.c / size);
   // the world map is for far out: closer in it's only a blur, and a distance grid says more
-  if (id === "default" && zf > hi + 1.5) return {want: 0, got: 0, waiting: 0};
+  // (while picking an area with no better map, a blur is still something)
+  if (id === "default" && zf > hi + (F.pre ? 4 : 1.5)) return {want: 0, got: 0, waiting: 0};
   let z = Math.round(zf + (F.d > 1 && !street ? 0.4 : 0));
+  if (id === "overview") z = fOverZoom(zf);
   z = Math.max(lo, Math.min(street ? hi + 3 : hi, z));
   if (z - zf > 2.5) return {want: 0, got: 0, waiting: 0};
   const n = Math.pow(2, z), side = F.o.c / n, cs = [[0, 0], [F.w, 0], [F.w, F.h], [0, F.h]].map(p => fUnscreen(p[0], p[1]));
@@ -4379,6 +4414,7 @@ function fDrawTiles(g, C, dark) {
     const up = z - b.z, parts = Math.pow(2, up), px = x - b.x * parts, py = j - b.y * parts;
     if (street) {
       const pic = fStreetPic(b, up, px, py, z, x, j, dark);
+      F.pics++;
       if (pic) g.drawImage(pic, lx, ly, side + over, side + over);
       F.srcs.set(b.z + "/" + b.x + "/" + b.y, {geo: b.t.geo, z: b.z, x: b.x + Math.floor(i / n) * Math.pow(2, b.z), y: b.y});
     } else {
@@ -4406,8 +4442,8 @@ function fDrawGrid(g, C) {
 
 // ---- Street: vector tiles in rxd's own colours
 const F_SKIN = {
-  light: {land: "#eeece6", wood: "#dbe2d0", grass: "#e3e8d8", wet: "#cbd5c4", water: "#b3c9d3", bld: "#cfcbc1", major: "#ffffff", minor: "#ffffff", edge: "#a3a69f", path: "#6b6f66", rail: "#5a6472", line: "#8a8f98"},
-  dark: {land: "#1b2026", wood: "#1d2a25", grass: "#202c27", wet: "#26332c", water: "#1c3a4a", bld: "#343b44", major: "#76818e", minor: "#4d5762", edge: "#0f1317", path: "#93a095", rail: "#8a94a1", line: "#6b7582"}};
+  light: {land: "#eeece6", wood: "#dbe2d0", grass: "#e3e8d8", wet: "#cbd5c4", water: "#b3c9d3", bld: "#cfcbc1", major: "#ffffff", minor: "#ffffff", edge: "#a3a69f", path: "#6b6f66", far: "#7b8591", rail: "#5a6472", line: "#8a8f98"},
+  dark: {land: "#1b2026", wood: "#1d2a25", grass: "#202c27", wet: "#26332c", water: "#1c3a4a", bld: "#343b44", major: "#76818e", minor: "#4d5762", edge: "#0f1317", path: "#93a095", far: "#a3aebb", rail: "#8a94a1", line: "#6b7582"}};
 const F_WOOD = ["wood", "forest"], F_GRASS = ["park", "grass", "grassland", "meadow", "nature_reserve", "national_park", "protected_area", "golf_course", "recreation_ground",
   "cemetery", "scrub", "farmland", "farm", "pitch", "garden", "village_green"], F_WET = ["wetland", "swamp", "marsh"];
 const F_PLACES = ["locality", "neighbourhood", "neighborhood", "macrohood", "borough", "city", "town", "village", "hamlet"], F_POIS = ["peak", "park", "nature_reserve", "national_park", "forest", "beach"];
@@ -4438,7 +4474,7 @@ function fStreetGeo(layers) {
         const c = k === "highway" || d === "motorway" || d === "trunk" ? "big" : k === "major_road" ? "major" : k === "path" || k === "other" && !d ? "path" : k === "rail" ? "rail" : k === "ferry" ? "" : d === "service" || f.tags.service ? "svc" : "minor";
         if (c) add(c, f, e);
         if (c === "big" || c === "major" || c === "minor") label(f, e, "road", c === "big" ? 3 : c === "major" ? 4 : 5);
-      } else if (name === "places") { if (f.type === 1 && F_PLACES.indexOf(k) >= 0) label(f, e, "place", k === "locality" || k === "city" || k === "town" ? 0 : 1); }
+      } else if (name === "places") { if (f.type === 1 && F_PLACES.indexOf(k) >= 0) label(f, e, "place", d === "city" || k === "city" ? 0 : d === "village" || d === "hamlet" ? 0.5 : k === "locality" || k === "town" ? 0.2 : 1); }
       else if (f.type === 1 && F_POIS.indexOf(k) >= 0) label(f, e, "poi", k === "peak" ? 2 : 3);
     }
   }
@@ -4468,8 +4504,11 @@ function fStreetPic(b, up, px, py, z, x, y, dark) {
   g.lineCap = "round";
   const wide = [["minor", 3.6], ["major", 5], ["big", 7.5]];
   if (z >= 14) line("svc", 1.5 * q, S.edge);     // alleys, drives and car parks: there, but not streets
-  for (const [n, v] of wide) line(n, v * q + 2, S.edge);
-  for (const [n, v] of wide) line(n, v * q, n === "minor" ? S.minor : S.major);
+  // from far out a highway is one plain line, or it's lost among the rest
+  const far = z < 12, rest = far ? wide.slice(0, 2) : wide;
+  for (const [n, v] of rest) line(n, v * q + 2, S.edge);
+  for (const [n, v] of rest) line(n, v * q, n === "minor" ? S.minor : S.major);
+  if (far) line("big", 7.5 * q + 0.8, S.far);
   F_STREET.set(key, c);
   return c;
 }
@@ -4479,7 +4518,7 @@ let fCol = null;
 function fTheme() { fCol = null; F_STREET.clear(); if (F.on) fDrawSoon(); }
 function fColors() {
   const cs = getComputedStyle(document.documentElement);
-  return {ink: tok(cs, "ink"), paper: tok(cs, "paper"), rule: tok(cs, "rule"), slate: tok(cs, "slate"), dark: cs.colorScheme.trim() === "dark"};
+  return {ink: tok(cs, "ink"), paper: tok(cs, "paper"), rule: tok(cs, "rule"), slate: tok(cs, "slate"), done: tok(cs, "verdigris"), dark: cs.colorScheme.trim() === "dark"};
 }
 // words on the map: upright, with a halo of the page's own paper
 function fWords(g, C, t, x, y, font, color) {
@@ -4492,13 +4531,16 @@ function fDraw() {
   g.setTransform(d, 0, 0, d, 0, 0);
   g.fillStyle = C.paper; g.fillRect(0, 0, F.w, F.h);
   fDrawGrid(g, C);
-  const id = fLayer(), sum = fDrawTiles(g, C, C.dark);
+  const id = fLayer(), sum = F.pre ? fDrawPick(g, C) : fDrawTiles(g, C, C.dark, id);
   fTrim();
-  const bare = id !== "default" && sum.want > 0 && !sum.got && !sum.waiting || !!F.maps && !sum.want;
+  const bare = !F.pre && id !== "default" && sum.want > 0 && !sum.got && !sum.waiting || !F.pre && !!F.maps && !sum.want;
   if (bare !== F.bare && !(sum.waiting && !sum.got)) { F.bare = bare; F.layer = F.layer || id; fRender(); }
   const at = $("fAttr"); at.hidden = !F.by; setText(at, F.by);
-  if (!F.pre) fDrawSearch(g, C, d); else fDrawSquare(g, C);
+  if (!F.pre) fDrawSearch(g, C, d); else fDrawBox(g, C);
   $("fNeedle").setAttribute("transform", "rotate(" + (-V.rot).toFixed(1) + ")");
+}
+function fBusy() { return ["fLay", "fNorth", "fZoom", "fNotes", "fFollow", "fAttr"].map($).map(e => { const r = e.getBoundingClientRect(), m = fMapEl.getBoundingClientRect(); return [r.left - m.left - 4, r.top - m.top - 4, r.right - m.left + 4, r.bottom - m.top + 4]; }).filter(b => b[2] - b[0] > 9); }
+function fRoom(busy) { return (x, y, w, h) => { const b = [x - w / 2, y - h, x + w / 2, y + 4]; return b[0] > 2 && b[2] < F.w - 2 && b[1] > 2 && b[3] < F.h - 2 && !busy.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]) ? b : null; };
 }
 function fDrawSearch(g, C, d) {
   const solid = {stroke: (p, w, col) => { g.lineWidth = w / V.s; g.strokeStyle = col; g.stroke(p); }};
@@ -4518,8 +4560,7 @@ function fDrawSearch(g, C, d) {
   g.restore();
   g.textAlign = "center"; g.textBaseline = "alphabetic";
   // what the words must keep clear of: the buttons over the map, then each other
-  const busy = ["fLay", "fNorth", "fZoom", "fNotes", "fFollow"].map($).map(e => { const r = e.getBoundingClientRect(), m = fMapEl.getBoundingClientRect(); return [r.left - m.left - 4, r.top - m.top - 4, r.right - m.left + 4, r.bottom - m.top + 4]; }).filter(b => b[2] - b[0] > 9);
-  const room = (x, y, w, h) => { const b = [x - w / 2, y - h, x + w / 2, y + 4]; return b[0] > 2 && b[2] < F.w - 2 && b[1] > 2 && b[3] < F.h - 2 && !busy.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]) ? b : null; };
+  const busy = fBusy(), room = fRoom(busy);
   const me = F.me && fScreen(V.mx, V.my);
   if (me) {
     const youBox = [me[0] - 24, me[1] - 26, me[0] + 24, me[1] + 36]; busy.push(youBox);
@@ -4571,7 +4612,7 @@ function fDrawLabels(g, C, room, busy) {
   let n = 0;
   for (const [l, p] of all) {
     if (seen.some(s => s[0] === l.text && Math.hypot(s[1] - p[0], s[2] - p[1]) < 260)) continue;
-    const font = l.kind === "place" ? "700 " + (l.rank ? 14 : 17) + "px " + FONT_TEXT : l.kind === "water" ? "italic 400 14px " + FONT_TEXT : "400 13px " + FONT_TEXT;
+    const font = l.kind === "place" ? "700 " + (l.rank < 0.5 ? 17 : 14) + "px " + FONT_TEXT : l.kind === "water" ? "italic 400 14px " + FONT_TEXT : "400 13px " + FONT_TEXT;
     g.font = font;
     const b = room(p[0], p[1] + 5, g.measureText(l.text).width + 8, 15);
     if (!b) continue;
@@ -4581,104 +4622,325 @@ function fDrawLabels(g, C, room, busy) {
   }
 }
 
-// ---- Preload maps: the square in the middle of the map is what's downloaded
-const F_MILES = [2, 4, 6, 10, 20, 40];
-let fMi = 2, fEstTimer = 0, fEstN = 0;
+// ---- Preload maps: the box on the map is the area that's downloaded. Its place
+// is a middle and two sides in miles, F.box, as rxd takes it.
+const F_MI = 1.609344, F_DEG = 111.2, F_SIDE = [2, 200], F_SIZES = [25, 50, 100, 200], F_STEPS = [2, 3, 5, 8, 12, 18, 25, 35, 50, 75, 100, 150, 200];
+let fEstTimer = 0, fEstN = 0;
 const fPick = {street: true, terrain: true, satellite: true};
-function fKm() { return F_MILES[fMi] * 1.609344; }
-function fSquare() { return fKm() * 1000 / fTrue(V.y) * V.s; }
-function fDrawSquare(g, C) {
-  const s = fSquare(), x = F.w / 2 - s / 2, y = F.h / 2 - s / 2;
-  g.fillStyle = C.dark ? "rgba(0,0,0,.5)" : "rgba(21,25,31,.34)";
-  g.beginPath(); g.rect(0, 0, F.w, F.h); g.rect(x, y, s, s); g.fill("evenodd");
-  g.strokeStyle = C.paper; g.lineWidth = 6; g.strokeRect(x, y, s, s); g.strokeStyle = C.ink; g.lineWidth = 2.5; g.strokeRect(x, y, s, s);
+const fCos = lat => Math.cos(lat * Math.PI / 180), fClamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+// [west, south, east, north] of a box, by rxd's own sum, and back
+function fEdges(b) {
+  const y = b.h * F_MI / 2 / F_DEG, x = b.w * F_MI / 2 / F_DEG / fCos(b.lat);
+  return [b.lon - x, b.lat - y, b.lon + x, b.lat + y];
+}
+function fFromEdges(e) {
+  const lat = (e[1] + e[3]) / 2;
+  return {lat: lat, lon: (e[0] + e[2]) / 2, w: (e[2] - e[0]) * fCos(lat) * F_DEG / F_MI, h: (e[3] - e[1]) * F_DEG / F_MI};
+}
+function fBoxSet(b) {
+  const w = fClamp(b.w, F_SIDE[0], F_SIDE[1]), h = fClamp(b.h, F_SIDE[0], F_SIDE[1]), lat = fClamp(b.lat, -75, 75), x = w * F_MI / 2 / F_DEG / fCos(lat);
+  F.box = {lat: lat, lon: fClamp(b.lon, x - 179.99, 179.99 - x), w: w, h: h};
+  fEstimate(); fDrawSoon();
+}
+// edges on the screen: [left, top, right, bottom]
+function fOnScreen(e) { const a = fScreen(...fXY(e[3], e[0])), b = fScreen(...fXY(e[1], e[2])); return [a[0], a[1], b[0], b[1]]; }
+// the whole of it on the map, with what's around it
+function fFitEdges(e) {
+  const a = fXY(e[3], e[0]), b = fXY(e[1], e[2]);
+  T.x = (a[0] + b[0]) / 2; T.y = (a[1] + b[1]) / 2; T.rot = 0;
+  // on a phone, below the zoom buttons
+  const low = F.w < 500;
+  T.s = Math.min(0.7 * F.w / (b[0] - a[0]), (low ? F.h - 110 : 0.7 * F.h) / (b[1] - a[1]), 4);
+  if (low) T.y -= 14 / T.s;
+  fGo(true); fOverSoon();
+}
+function fFit2() { if (F.box && F.w) fFitEdges(fEdges(F.box)); }
+function fStep(k, n) {
+  const v = F.box[k], to = n > 0 ? F_STEPS.find(m => m > v + 0.5) : F_STEPS.filter(m => m < v - 0.5).pop();
+  if (to) fBoxSet(Object.assign({}, F.box, {[k]: to}));
+}
+
+// What a press at p would take hold of: "move", a side or corner ("n", "se"),
+// or null, the map itself. Every target is 44 px, reaching outward on a small box.
+function fHit(p) {
+  if (!F.box) return null;
+  const [l, t, r, b] = fOnScreen(fEdges(F.box)), ix = Math.min(22, (r - l) / 4), iy = Math.min(22, (b - t) / 4), ox = 44 - ix, oy = 44 - iy, x = p[0], y = p[1];
+  if (x < l - ox || x > r + ox || y < t - oy || y > b + oy) return null;
+  const v = y < t + iy ? "n" : y > b - iy ? "s" : "", h = x < l + ix ? "w" : x > r - ix ? "e" : "";
+  if (v || h) return v + h;
+  return l < 0 && t < 0 && r > F.w && b > F.h ? null : "move";     // zoomed in past its edges: look around
+}
+function fCursor(k) { return !k ? "" : k === "move" ? "move" : {n: "ns", s: "ns", e: "ew", w: "ew", ne: "nesw", sw: "nesw", nw: "nwse", se: "nwse"}[k] + "-resize"; }
+function fTake(p) {
+  const k = F.pre ? fHit(p) : null;
+  if (!k) { F.grab = null; return; }
+  if (F.anim) { F.anim = null; Object.assign(V, T); }
+  F.grab = {k: k, at: fLatLon(...fUnscreen(p[0], p[1])), e: fEdges(F.box), b: F.box, p: p, from: p};
+}
+function fDragBox(p) {
+  const q = F.grab;
+  if (!q.on && Math.hypot(p[0] - q.from[0], p[1] - q.from[1]) < 4) return;
+  q.on = true; q.p = p;
+  const c = fLatLon(...fUnscreen(fClamp(p[0], 2, F.w - 2), fClamp(p[1], 2, F.h - 2))), dy = c[0] - q.at[0], dx = c[1] - q.at[1];
+  if (q.k === "move") { fBoxSet({lat: q.b.lat + dy, lon: q.b.lon + dx, w: q.b.w, h: q.b.h}); return; }
+  // the sides not held stay where they are, and it stops at the smallest and largest it can be
+  const e = q.e.slice(), y = v => v * F_MI / F_DEG;
+  if (q.k.indexOf("n") >= 0) e[3] = fClamp(e[3] + dy, e[1] + y(F_SIDE[0]), Math.min(80, e[1] + y(F_SIDE[1])));
+  if (q.k.indexOf("s") >= 0) e[1] = fClamp(e[1] + dy, Math.max(-80, e[3] - y(F_SIDE[1])), e[3] - y(F_SIDE[0]));
+  const x = v => y(v) / fCos((e[1] + e[3]) / 2);
+  if (q.k.indexOf("e") >= 0) e[2] = fClamp(e[2] + dx, e[0] + x(F_SIDE[0]), Math.min(179.99, e[0] + x(F_SIDE[1])));
+  if (q.k.indexOf("w") >= 0) e[0] = fClamp(e[0] + dx, Math.max(-179.99, e[2] - x(F_SIDE[1])), e[2] - x(F_SIDE[0]));
+  fBoxSet(fFromEdges(e));
+}
+// let go at the map's own edge: step back, so there's room to go on
+function fLetGo() {
+  const q = F.grab; F.grab = null;
+  if (q && q.on && (q.p[0] < 30 || q.p[0] > F.w - 30 || q.p[1] < 30 || q.p[1] > F.h - 30)) fFit2();
+}
+
+// Behind it: the world map, over that the towns and roads rxd fetched for this,
+// or without them the streets that were downloaded
+function fDrawPick(g, C) {
+  const base = fDrawTiles(g, C, C.dark, "default"), by = F.by, top = F.over.size ? fDrawTiles(g, C, C.dark, "overview") : {got: 0};
+  if (!top.got && fLayerDoc("street") && fLayerDoc("street").available) fDrawTiles(g, C, C.dark, "street");
+  F.by = F.by || by;
+  return base;
+}
+function fDrawBox(g, C) {
+  const busy = fBusy(), room = fRoom(busy), tag = (words, x, y, font) => {
+    g.font = font; const b = room(x + g.measureText(words).width / 2, y, g.measureText(words).width + 8, 15);
+    if (b) { busy.push(b); fWords(g, C, words, x, y, font); }
+  };
+  if (!F.box) return;
+  const [l, t, r, b] = fOnScreen(fEdges(F.box)), w = r - l, h = b - t, areas = F.maps ? F.maps.areas : [], job = F.maps && F.maps.job, mono = "700 16px " + FONT_TEXT;
+  g.fillStyle = C.dark ? "rgba(0,0,0,.42)" : "rgba(21,25,31,.2)";
+  g.beginPath(); g.rect(0, 0, F.w, F.h); g.rect(l, t, w, h); g.fill("evenodd");
+  g.textAlign = "left"; g.textBaseline = "alphabetic"; g.lineJoin = "miter";
+  // what's here already
+  for (const a of areas) {
+    if (!Array.isArray(a.bbox) || a.bbox.length !== 4 || !a.bbox.every(num)) continue;
+    const q = fOnScreen(a.bbox), live = fJobLive(job) && job.name === a.name;
+    if (q[2] < 0 || q[3] < 0 || q[0] > F.w || q[1] > F.h) continue;
+    g.setLineDash(a.complete === false ? [9, 6] : []);
+    g.strokeStyle = C.paper; g.lineWidth = 6; g.strokeRect(q[0], q[1], q[2] - q[0], q[3] - q[1]);
+    g.strokeStyle = C.done; g.lineWidth = 3; g.strokeRect(q[0], q[1], q[2] - q[0], q[3] - q[1]);
+    g.setLineDash([]);
+    // its name if there's room for it inside, else only how it is
+    const sign = live ? "◌" : a.complete === false ? "▲" : "✓", full = sign + " " + String(a.name).slice(0, 24) + (live ? ", " + fPercent(job) + " %" : a.complete === false ? ", not finished" : ""), x = Math.max(q[0], 4) + 8, font = "700 14px " + FONT_TEXT;
+    g.font = font;
+    if (q[2] - x > 18) tag(x + g.measureText(full).width + 6 < q[2] ? full : sign, x, q[3] - 9, font);
+  }
+  // how far the closest detail reaches, when that isn't all of it
+  const k = F.core;
+  if (fDashed()) {
+    const m = fOnScreen(fEdges({lat: F.box.lat, lon: F.box.lon, w: Math.min(k, F.box.w), h: Math.min(k, F.box.h)}));
+    if (m[2] - m[0] > 24) for (const [color, width] of [[C.paper, 4], [C.ink, 1.5]]) { g.setLineDash([5, 5]); g.strokeStyle = color; g.lineWidth = width; g.strokeRect(m[0], m[1], m[2] - m[0], m[3] - m[1]); }
+    g.setLineDash([]);
+  }
+  g.strokeStyle = C.paper; g.lineWidth = 6; g.strokeRect(l, t, w, h); g.strokeStyle = C.ink; g.lineWidth = 2.5; g.strokeRect(l, t, w, h);
+  for (const x of [l, r]) busy.push([x - 4, t, x + 4, b]);
+  for (const y of [t, b]) busy.push([l, y - 4, r, y + 4]);
+  const grip = (x, y, a, c) => { busy.push([x - a / 2 - 3, y - c / 2 - 3, x + a / 2 + 3, y + c / 2 + 3]); g.fillStyle = C.paper; g.strokeStyle = C.ink; g.lineWidth = 2.5; g.beginPath(); g.rect(x - a / 2, y - c / 2, a, c); g.fill(); g.stroke(); };
+  for (const x of [l, r]) for (const y of [t, b]) grip(x, y, 16, 16);
+  if (w > 90) for (const y of [t, b]) grip((l + r) / 2, y, 28, 9);
+  if (h > 90) for (const x of [l, r]) grip(x, (t + b) / 2, 9, 28);
+  tag(fBoxWords(), Math.max(l, 0) + 20, t > 36 ? t - 14 : Math.max(t, 0) + 28, mono);
   if (F.me) {
     const p = fScreen(F.me[0], F.me[1]);
     g.beginPath(); g.arc(p[0], p[1], 8, 0, 7); g.fillStyle = F_INK; g.strokeStyle = F_WHITE; g.lineWidth = 3; g.fill(); g.stroke();
-    g.textAlign = "center"; fWords(g, C, "You", p[0], p[1] + 27, "700 15px " + FONT_TEXT);
+    g.textAlign = "center"; busy.push([p[0] - 24, p[1] - 14, p[0] + 24, p[1] + 32]); fWords(g, C, "You", p[0], p[1] + 27, "700 15px " + FONT_TEXT);
   }
+  g.textAlign = "center";
+  fDrawLabels(g, C, room, busy);
+  const el = $("fBox"), x0 = fClamp(l, 6, F.w - 6), y0 = fClamp(t, 6, F.h - 6);
+  el.style.cssText = "left:" + x0 + "px;top:" + y0 + "px;width:" + Math.max(0, fClamp(r, 6, F.w - 6) - x0) + "px;height:" + Math.max(0, fClamp(b, 6, F.h - 6) - y0) + "px";
 }
+function fDashed() { return F.core > 0 && (F.box.w > F.core + 1 || F.box.h > F.core + 1); }
+function fMiles(v) { return v < 9.95 ? String(+v.toFixed(1)) : String(Math.round(v)); }
+function fBoxWords() { return fMiles(F.box.w) + " × " + fMiles(F.box.h) + " mi"; }
+
 function fPreload(on) {
   if (on === F.pre) return;
-  F.pre = on; F.follow = true; F.drawn = false; F.preMsg = "";
+  const looked = !F.follow;       // the map had been moved by hand: that's the place meant
+  F.pre = on; F.follow = true; F.drawn = false; F.preMsg = ""; F.del = null; F.grab = null; fCan.style.cursor = "";
   $("find").classList.toggle("pre", on);
   if (F.on) {
     fSize();
     if (on) {
-      const c = F.me || F.centre || [V.x, V.y]; T.x = c[0]; T.y = c[1]; T.rot = 0; V.y = T.y; fSizeSquare(); fMaps(); fEstimate();
+      const c = !looked && (F.me || F.centre) || [V.x, V.y], p = fLatLon(c[0], c[1]), b = F.box;
+      F.overMsg = ""; F.overAt = -1e9;
+      if (!b || looked) fBoxSet({lat: p[0], lon: p[1], w: b ? b.w : 50, h: b ? b.h : 50}); else fBoxSet(b);
+      fRender(); fSize(); fFit2(); fMaps();
       if (!$("fName").value) $("fName").value = fNewName();
     }
     fRender(); fRenderPre();
-    if (!on) fAim();
+    if (!on) { clearTimeout(F.overTimer); F.homeAt = null; fAim(); }
     window.scrollTo(0, 0); $("fRest").scrollTop = 0;
   }
 }
+
+// ---- towns and roads for what's on screen, once the map has stopped moving
+function fOverSoon(ms) { clearTimeout(F.overTimer); if (F.pre && F.on) F.overTimer = setTimeout(fOverAsk, ms === undefined ? 300 : ms); }
+function fOverView() {
+  const a = fLatLon(...fUnscreen(0, 0)), b = fLatLon(...fUnscreen(F.w, F.h)), box = [Math.max(-180, a[1]), Math.max(-84, b[0]), Math.min(180, b[1]), Math.min(84, a[0])];
+  if (!(box[0] < box[2] && box[1] < box[3])) return null;
+  let z = Math.min(F_OVER.max, fOverZoom(Math.log2(V.s * F.o.c / 512)));
+  for (;; z--) {
+    const n = Math.pow(2, z), at = (v, f) => fClamp(Math.floor(f(v, z) / MTILE), 0, n - 1);
+    const x0 = at(box[0], mercX), x1 = at(box[2], mercX), y0 = at(box[3], mercY), y1 = at(box[1], mercY), keys = [];
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 48) { if (z <= F_OVER.min) return null; continue; }
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) keys.push(z + "/" + x + "/" + y);
+    return {zoom: z, bbox: box, keys: keys};
+  }
+}
+async function fOverAsk() {
+  if (!F.pre || !F.on || !F.o || !F.w) return;
+  if (F.overBusy) { F.overAgain = true; return; }
+  const q = fOverView();
+  if (!q || q.keys.every(k => F.overAsked.has(k))) return;
+  const wait = 5000 - (now() - F.overAt);
+  if (wait > 0) { fOverSoon(wait); return; }        // it has just failed
+  F.overBusy = true; F.overAgain = false;
+  const slow = setTimeout(() => { F.overSlow = true; fRender(); }, 700);
+  let msg = "";
+  try {
+    const r = await api(API + "/maps", {action: "overview", bbox: q.bbox, zoom: q.zoom}, 40000), o = r.ok && r.doc && r.doc.overview;
+    if (!o || !Array.isArray(o.tiles)) throw new Error((r.doc && r.doc.error) || "");
+    for (const k of o.tiles) { F.over.add(k); F.overAsked.add(k); F_TILES.delete("overview/" + k); }
+    for (const [k, t] of F_TILES) if (t.st === "none" && k.indexOf("overview/") === 0) F_TILES.delete(k);
+    if (o.error) msg = /can't reach|timed out/.test(o.error) ? "The uConsole can't reach the internet, so towns and roads are missing here. A download needs it too." : "Towns and roads are missing here: " + o.error + ".";
+    else for (const k of q.keys) F.overAsked.add(k);
+  } catch (e) { msg = "Towns and roads didn't load" + (e && e.message && e.name === "Error" ? ": " + e.message : "") + "."; }
+  clearTimeout(slow); F.overSlow = false; F.overBusy = false; F.overMsg = msg; F.overAt = msg ? now() : -1e9;
+  fRender(); fDrawSoon();
+  if (F.overAgain && F.pre) fOverSoon(0);
+}
+
+// ---- what it comes to
 function fNewName() { const a = F.maps ? F.maps.areas : []; let i = a.length + 1; while (a.some(x => x.name === "Area " + i)) i++; return "Area " + i; }
-function fSizeSquare() { T.x = T.x || 0; T.s = 0.74 * Math.min(F.w, F.h) / (fKm() * 1000 / fTrue(T.y)); fGo(true); }
 function fWant() { return ["street", "terrain", "satellite"].filter(k => fPick[k]); }
-function fPreBody() { const c = fLatLon(V.x, V.y); return {action: "preload", name: $("fName").value.trim() || fNewName(), center: [+c[0].toFixed(6), +c[1].toFixed(6)], km: +fKm().toFixed(3), layers: fWant()}; }
+function fPlaceOf(b) { return {center: [+b.lat.toFixed(6), +b.lon.toFixed(6)], km: +(b.w * F_MI).toFixed(3), height_km: +(b.h * F_MI).toFixed(3)}; }
+function fPreBody() { return Object.assign({action: "preload", name: $("fName").value.trim() || fNewName(), layers: fWant()}, fPlaceOf(F.box)); }
 function fEstimate() {
   clearTimeout(fEstTimer);
-  const n = ++fEstN; F.est = "";
+  const n = ++fEstN; F.estT = "";
   fRenderPre();
   if (!F.pre || !fWant().length) return;
   fEstTimer = setTimeout(async () => {
-    let t = "Size not known";
-    try { const r = await api(API + "/maps", Object.assign(fPreBody(), {estimate: true}), 15000); const e = r.ok && r.doc && r.doc.estimate; if (e && num(e.bytes)) t = "About " + fBytes(e.bytes); else if (r.doc && r.doc.error) t = String(r.doc.error).slice(0, 120); } catch (e) { t = "Could not reach rxd"; }
-    if (n === fEstN) { F.est = t; fRenderPre(); }
-  }, 500);
+    let t = "Size not known", est = null, no = false;
+    try { const r = await api(API + "/maps", Object.assign(fPreBody(), {estimate: true}), 15000); const e = r.ok && r.doc && r.doc.estimate; if (e && num(e.bytes)) { est = e; t = "About " + fBytes(e.bytes) + (num(e.seconds) ? ", " + fLong(e.seconds) : ""); } else if (r.doc && r.doc.error) { no = true; t = String(r.doc.error).slice(0, 120); } } catch (e) { t = "Could not reach rxd"; }
+    if (n === fEstN) { F.est = est; F.estNo = no; F.core = est ? fCoreOf(est) : 0; F.estT = t; fRenderPre(); fDrawSoon(); }
+  }, 350);
 }
+function fLong(s) { const m = Math.max(1, Math.round(s / 60)); return m < 60 ? m + " min" : Math.floor(m / 60) + " h " + (m % 60) + " min"; }
+// The detail a layer gets, in words: what its zoom over the whole area shows,
+// and what a closer one, around the middle, adds
+const F_SHOWS = {
+  street: [[15, "Every street, trail and building"], [14, "Every street and trail"], [0, "Most streets"]],
+  terrain: [[15, "Street names and contour lines"], [14, "Streets and contour lines"], [0, "Main roads, rivers and towns"]],
+  satellite: [[15, "Single buildings"], [14, "Streets and fields"], [0, "Fields, rivers and towns"]]};
+function fShows(id, z) { return F_SHOWS[id].find(q => z >= q[0])[1]; }
+// the box the closest detail is described for: zoom 15's, or the nearest there is
+function fCoreBox(d) { return d.length > 1 ? d.find(q => q.zoom >= 15) || d[d.length - 1] : null; }
+function fCoreMiles(q) { const b = fFromEdges(q.bbox); return Math.max(b.w, b.h); }
+function fCoreOf(est) { let m = 0; for (const v of Object.values(est.layers || {})) { const q = Array.isArray(v.detail) && fCoreBox(v.detail); if (q) m = Math.max(m, fCoreMiles(q)); } return m; }
+function fDetail(id, v) {
+  if (!v || !Array.isArray(v.detail) || !v.detail.length) return "";
+  const q = fCoreBox(v.detail), all = fShows(id, v.detail[0].zoom), more = q && fShows(id, q.zoom).replace(all.indexOf("contour") < 0 ? "" : " and contour lines", "");
+  return all + (more && more !== all ? ". " + (id === "street" ? "Buildings" : more) + " in the middle " + Math.round(fCoreMiles(q)) + " mi" : "");
+}
+function fPercent(j) { return j.total > 0 ? Math.floor(fClamp(j.done / j.total * 100, 0, 100)) : 0; }
+function fJobWords(j) { return (j.state === "paused" ? "■ Paused: " : "Downloading ") + j.name + ", " + fPercent(j) + " %"; }
+function fFailed(j) { return "✕ " + j.name + " stopped: " + (j.error ? j.error.replace(/^(can't reach the map server).*/, "$1. Is there internet?") : "no reason given").replace(/([^.?!])$/, "$1.") + " Resume carries on from there."; }
 async function fMapsPost(body, done) {
-  F.preMsg = "";
+  F.preMsg = ""; let ok = false;
   try {
     const r = await api(API + "/maps", body, 15000);
-    if (r.ok) { if (r.doc && Array.isArray(r.doc.layers)) fMapsApply(r.doc); if (done) F.preMsg = done; } else F.preMsg = "✕ rxd refused: " + ((r.doc && r.doc.error) || "HTTP " + r.status);
+    if (r.ok) { ok = true; if (r.doc && Array.isArray(r.doc.layers)) fMapsApply(r.doc); if (done) F.preMsg = done; } else F.preMsg = "✕ rxd refused: " + ((r.doc && r.doc.error) || "HTTP " + r.status);
   } catch (e) { F.preMsg = "✕ Could not reach rxd. Nothing was changed."; }
   fRenderPre(); fMaps();
+  return ok;
 }
 function fRenderPre() {
-  if (!F.pre) return;
-  const job = F.maps && F.maps.job, live = fJobLive(job), busy = !!F.doc && F.doc.state === "running", box = $("fPreL");
-  setText($("fKm"), F_MILES[fMi] + " × " + F_MILES[fMi] + " mi");
-  $("fKmDn").disabled = !fMi; $("fKmUp").disabled = fMi === F_MILES.length - 1;
-  if (!box.children.length) for (const id of ["street", "terrain", "satellite"]) {
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "btn"; b.dataset.l = id; b.onclick = () => { fPick[id] = !fPick[id]; fEstimate(); };
-    box.appendChild(b);
+  if (!F.pre || !F.box) return;
+  const job = F.maps && F.maps.job, live = fJobLive(job), busy = !!F.doc && F.doc.state === "running", box = $("fPreL"), sizes = $("fSizes"), b = F.box, words = fBoxWords();
+  if (!sizes.children.length) for (const m of F_SIZES) {
+    const e = document.createElement("button");
+    e.type = "button"; e.className = "btn"; e.dataset.mi = m; e.textContent = m; e.setAttribute("aria-label", m + " miles across");
+    // around the box, or where the map has been moved to since
+    e.onclick = () => {
+      const [l, t, r, d] = fOnScreen(fEdges(F.box)), x = (l + r) / 2, y = (t + d) / 2, seen = x > 0 && y > 0 && x < F.w && y < F.h, c = seen ? [F.box.lat, F.box.lon] : fLatLon(V.x, V.y);
+      fBoxSet({lat: c[0], lon: c[1], w: m, h: m}); fFit2();
+    };
+    sizes.appendChild(e);
   }
-  for (const b of box.children) { const on = fPick[b.dataset.l]; b.setAttribute("aria-pressed", String(on)); setText(b, (on ? "✓ " : "") + fLayerName(b.dataset.l)); }
-  $("fDown").disabled = live || busy || !fWant().length;
-  setText($("fEst"), busy ? "Stop the search first" : live ? "One download at a time" : !fWant().length ? "Pick a layer" : F.est || "Working out the size");
+  for (const e of sizes.children) e.setAttribute("aria-pressed", String(Math.abs(b.w - e.dataset.mi) < 0.5 && Math.abs(b.h - e.dataset.mi) < 0.5));
+  setText($("fKm"), words); setText($("fWv"), fMiles(b.w) + " mi"); setText($("fHv"), fMiles(b.h) + " mi");
+  const say = "Area to download, " + words + ". Arrow keys move it, Shift and an arrow makes it wider, narrower, taller or shorter.";
+  if ($("fBox").getAttribute("aria-label") !== say) $("fBox").setAttribute("aria-label", say);
+  for (const [id, k, end] of [["fWDn", "w", 0], ["fHDn", "h", 0], ["fWUp", "w", 1], ["fHUp", "h", 1]]) $(id).disabled = end ? b[k] > F_SIDE[1] - 0.5 : b[k] < F_SIDE[0] + 0.5;
+  $("fAtMe").hidden = !F.me;
+  if (!box.children.length) for (const id of ["street", "terrain", "satellite"]) {
+    const e = document.createElement("button");
+    e.type = "button"; e.className = "btn"; e.dataset.l = id; e.append(document.createElement("span"), document.createElement("small")); e.onclick = () => { fPick[id] = !fPick[id]; fEstimate(); };
+    box.appendChild(e);
+  }
+  for (const e of box.children) {
+    const id = e.dataset.l, on = fPick[id], v = F.est && F.est.layers && F.est.layers[id];
+    e.setAttribute("aria-pressed", String(on)); setText(e.firstChild, (on ? "✓ " : "") + fLayerName(id));
+    setText(e.lastChild, !on ? "Not included" : v ? (num(v.bytes) ? fBytes(v.bytes) + ". " : "") + fDetail(id, v) : "");
+    e.lastChild.hidden = !e.lastChild.textContent;
+  }
+  $("fCoreS").hidden = !fDashed();
+  $("fDown").hidden = live; $("fDown").disabled = busy || !fWant().length || !!F.estT && F.estNo;
+  setText($("fEst"), busy ? "Stop the search first" : !fWant().length ? "Pick a layer" : F.estT || "Working out the size");
   $("fJob").hidden = !live;
   if (live) {
-    const pc = job.total > 0 ? Math.max(0, Math.min(100, Math.floor(job.done / job.total * 100))) : 0;
-    setText($("fJobT"), (job.state === "paused" ? "■ Paused: " : "Downloading ") + job.name + ", " + pc + " %"); $("fJobB").setAttribute("aria-valuenow", String(pc)); $("fJobB").firstChild.style.width = pc + "%";
+    const pc = fPercent(job);
+    setText($("fJobT"), fJobWords(job)); $("fJobB").setAttribute("aria-valuenow", String(pc)); $("fJobB").firstChild.style.width = pc + "%";
+    setText($("fJobL"), job.state === "paused" ? "A search is running. The download carries on after it." : (num(job.seconds_left) ? "About " + fLong(job.seconds_left) + " left. " : "") + "It goes on if you close this page.");
   }
-  const msg = F.preMsg || (job && job.state === "failed" ? "✕ " + job.name + " stopped: " + (job.error || "no reason given") : "");
+  const areas = F.maps ? F.maps.areas : [], list = $("fAreas"), msg = F.preMsg || (job && job.state === "failed" && areas.some(a => a.name === job.name && a.complete === false) ? fFailed(job) : "");
   setText($("fPreMsg"), msg); $("fPreMsg").hidden = !msg;
-  const areas = F.maps ? F.maps.areas : [], key = JSON.stringify([areas, F.del]), list = $("fAreas");
+  const key = JSON.stringify([areas, F.del, live && job.name, busy]);
   if (list.dataset.key === key) return;
   list.dataset.key = key; list.textContent = "";
   if (!areas.length) { const p = document.createElement("p"); p.className = "row note"; p.style.margin = "0"; p.textContent = "Nothing yet."; list.appendChild(p); }
   for (const a of areas) {
-    const row = document.createElement("div"), t = document.createElement("span"), n = document.createElement("b"), s = document.createElement("span"), sure = F.del === a.name;
-    row.className = "row"; n.textContent = String(a.name); s.className = "sub";
-    s.textContent = " " + (Array.isArray(a.layers) ? a.layers.map(l => fLayerName(String(l))).join(", ") : "") + (num(a.bytes) ? " · " + fBytes(a.bytes) : "");
+    const row = document.createElement("div"), t = document.createElement("span"), n = document.createElement("b"), s = document.createElement("span"), sure = F.del === a.name, going = live && job.name === a.name;
+    const e = Array.isArray(a.bbox) && a.bbox.length === 4 && a.bbox.every(num) ? a.bbox : null, q = e && fFromEdges(e), layers = Array.isArray(a.layers) ? a.layers.map(String) : [];
+    row.className = "row"; n.textContent = (going ? "◌ " : a.complete === false ? "▲ " : "✓ ") + String(a.name); s.className = "sub";
+    s.textContent = [going ? "Downloading" : a.complete === false ? "Not finished" : "", q ? fMiles(q.w) + " × " + fMiles(q.h) + " mi" : "", layers.map(fLayerName).join(", "), num(a.bytes) && !going ? fBytes(a.bytes) : ""].filter(Boolean).join(" · ");
     t.append(n, document.createElement("br"), s); row.appendChild(t);
-    const btn = (words, fn, pri) => { const b = document.createElement("button"); b.type = "button"; b.className = "btn" + (pri ? " pri" : ""); b.textContent = words; b.onclick = fn; row.appendChild(b); return b; };
+    const btn = (words, fn, pri) => { const x = document.createElement("button"); x.type = "button"; x.className = "btn" + (pri ? " pri" : ""); x.textContent = words; x.onclick = fn; x.setAttribute("aria-label", words + (words.indexOf(" it") < 0 ? " " + a.name : "")); row.appendChild(x); return x; };
     if (sure) {
       btn("Delete it", () => { F.del = null; fMapsPost({action: "delete", name: a.name}, "✓ Deleted " + a.name + "."); });
       btn("Keep it", () => { F.del = null; fRenderPre(); }, true).focus();
-    } else btn("Delete", () => { F.del = a.name; fRenderPre(); }).setAttribute("aria-label", "Delete " + a.name);
+    } else {
+      if (q && a.complete === false && !going) btn("Resume", () => fMapsPost(Object.assign({action: "preload", name: a.name, layers: layers}, fPlaceOf(q))), true).disabled = live || busy;
+      if (e) btn("Show", () => { fFitEdges(e); if (matchMedia("(max-width:699px)").matches) window.scrollTo(0, 0); });
+      if (!going) btn("Delete", () => { F.del = a.name; fRenderPre(); });
+    }
     list.appendChild(row);
   }
 }
+$("fBox").addEventListener("keydown", e => {
+  const k = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1]}[e.key], b = F.box;
+  if (e.altKey || e.ctrlKey || e.metaKey || !b) return;
+  if (k && e.shiftKey) fBoxSet(Object.assign({}, b, {w: Math.round(b.w + k[0] * Math.max(1, b.w / 20)), h: Math.round(b.h + k[1] * Math.max(1, b.h / 20))}));
+  else if (k) fBoxSet({lat: b.lat + k[1] * b.h / 20 * F_MI / F_DEG, lon: b.lon + k[0] * b.w / 20 * F_MI / F_DEG / fCos(b.lat), w: b.w, h: b.h});
+  else if (e.key === "+" || e.key === "=" || e.key === "-") { const q = fAnchor(); fZoomAt(e.key === "-" ? 1 / 1.5 : 1.5, q[0], q[1]); }
+  else return;
+  e.preventDefault();
+  const r = fOnScreen(fEdges(F.box));
+  if (k && (r[0] < 12 || r[1] < 12 || r[2] > F.w - 12 || r[3] > F.h - 12)) fFit2();
+});
 
 // ---- hands on the map: drag, pinch, wheel or keys; Follow me takes it back
 const fp = new Map();
 let fPinch = null;
 function fFree() { if (F.anim) { F.anim = null; Object.assign(V, {mx: T.mx, my: T.my}); } if (F.follow) { F.follow = false; fRender(); } }
-function fMoved() { T.x = V.x; T.y = V.y; T.s = V.s; T.rot = V.rot; fDrawSoon(); if (F.pre) fEstimate(); }
+function fMoved() { T.x = V.x; T.y = V.y; T.s = V.s; T.rot = V.rot; fDrawSoon(); if (F.pre) fOverSoon(); }
 function fPan(dx, dy) {
   fFree();
   const a = V.rot * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
@@ -4694,10 +4956,11 @@ function fZoomAt(f, sx, sy) {
   fMoved();
 }
 function fRel(e) { const r = fCan.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
-fCan.addEventListener("pointerdown", e => { try { fCan.setPointerCapture(e.pointerId); } catch (err) {} fp.set(e.pointerId, fRel(e)); fPinch = null; });
+fCan.addEventListener("pointerdown", e => { try { fCan.setPointerCapture(e.pointerId); } catch (err) {} const p = fRel(e); fp.set(e.pointerId, p); fPinch = null; if (fp.size === 1 && e.button === 0) fTake(p); else F.grab = null; });
 fCan.addEventListener("pointermove", e => {
-  const was = fp.get(e.pointerId); if (!was) return;
-  const p = fRel(e);
+  const was = fp.get(e.pointerId), p = fRel(e);
+  if (!was) { fCan.style.cursor = F.pre ? fCursor(fHit(p)) : ""; return; }
+  if (F.grab && fp.size === 1) { fp.set(e.pointerId, p); fDragBox(p); return; }
   if (fp.size === 1) {
     if (F.follow && !fp.moved && Math.hypot(p[0] - was[0], p[1] - was[1]) < 6) return;   // a tap isn't a drag
     fp.moved = true; fp.set(e.pointerId, p); fPan(p[0] - was[0], p[1] - was[1]);
@@ -4708,9 +4971,9 @@ fCan.addEventListener("pointermove", e => {
     fPinch = {mid: mid, dist: dist}; fp.moved = true;
   }
 });
-for (const ev of ["pointerup", "pointercancel"]) fCan.addEventListener(ev, e => { fp.delete(e.pointerId); fPinch = null; if (!fp.size) fp.moved = false; });
+for (const ev of ["pointerup", "pointercancel"]) fCan.addEventListener(ev, e => { fp.delete(e.pointerId); fPinch = null; if (!fp.size) fp.moved = false; fLetGo(); });
 fCan.addEventListener("wheel", e => { e.preventDefault(); const p = fRel(e); fZoomAt(Math.pow(2, -e.deltaY / (e.deltaMode ? 3 : 300)), p[0], p[1]); }, {passive: false});
-fCan.addEventListener("dblclick", e => { const p = fRel(e); fZoomAt(2, p[0], p[1]); });
+fCan.addEventListener("dblclick", e => { if (F.pre && fHit(fRel(e))) return; const p = fRel(e); fZoomAt(2, p[0], p[1]); });
 fCan.addEventListener("keydown", e => {
   const k = {ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60]}[e.key], q = fAnchor();
   if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -4732,10 +4995,12 @@ $("fSureYes").onclick = () => fAct("discard");
 $("fGeo").href = API + "/find/export?format=geojson"; $("fGpx").href = API + "/find/export?format=gpx";
 $("fPreGo").onclick = () => fPreload(true);
 $("fPreX").onclick = () => fPreload(false);
-for (const [id, n] of [["fKmDn", -1], ["fKmUp", 1]]) $(id).onclick = () => { fMi = Math.max(0, Math.min(F_MILES.length - 1, fMi + n)); T.x = V.x; T.y = V.y; fSizeSquare(); fEstimate(); };
-$("fDown").onclick = () => { const b = fPreBody(); $("fName").value = ""; fMapsPost(b).then(() => { $("fName").value = fNewName(); }); };
-$("fJobX").onclick = () => fMapsPost({action: "cancel"});
-if (window.ResizeObserver) new ResizeObserver(() => { if (F.on && fSize()) { F.drawn = F.drawn && !F.follow; if (F.pre) fSizeSquare(); else fAim(); fDrawSoon(); } }).observe(fMapEl);
+for (const [id, k, n] of [["fWDn", "w", -1], ["fWUp", "w", 1], ["fHDn", "h", -1], ["fHUp", "h", 1]]) $(id).onclick = () => { fStep(k, n); fFit2(); };
+$("fHere").onclick = () => { const c = fLatLon(V.x, V.y); fBoxSet({lat: c[0], lon: c[1], w: F.box.w, h: F.box.h}); fFit2(); };
+$("fAtMe").onclick = () => { if (!F.me) return; const c = fLatLon(F.me[0], F.me[1]); fBoxSet({lat: c[0], lon: c[1], w: F.box.w, h: F.box.h}); fFit2(); };
+$("fDown").onclick = () => { const b = fPreBody(); fMapsPost(b).then(ok => { if (ok) $("fName").value = fNewName(); }); };
+$("fJobX").onclick = () => fMapsPost({action: "cancel", keep: true});
+if (window.ResizeObserver) new ResizeObserver(() => { if (F.on && fSize()) { F.drawn = F.drawn && !F.follow; if (F.pre) fFit2(); else fAim(); fDrawSoon(); } }).observe(fMapEl);
 document.addEventListener("visibilitychange", () => { if (F.on) { if (document.hidden) clearTimeout(F.timer); else { fPoll(); fMaps(); fDrawSoon(); } fCompassUse(); } });
 fRenderLayers();
 

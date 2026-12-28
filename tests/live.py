@@ -138,6 +138,7 @@ class Live:
             RXD_LOCATION=os.path.join(d, "location.json"), RXD_FIND=os.path.join(d, "find"),
             RXD_MAPS=os.path.join(d, "maps"), RXD_BANDS="on",
             RXD_ALBIREO=nowhere, RXD_SWPC_FLUX=nowhere, RXD_SWPC_KP=nowhere, RXD_WSPRNET=nowhere,
+            RXD_PROTOMAPS=nowhere + "%s.pmtiles", RXD_USGS=nowhere + "%s/%d/%d/%d",
             RXD_CALLSIGNS=os.path.join(d, "none.sqlite"), RXD_GPSD="off", RXD_TILES="")
         self.env.update(env or {})
         try:
